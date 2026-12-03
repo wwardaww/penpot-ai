@@ -450,6 +450,13 @@ describe("instruct", () => {
         assert.deepEqual(readdirSync(output), []);
     });
 
+    test("writes the specification of an Existing project too", async () => {
+        const started = await run({ projectType: "existing", tool: tools() });
+        await instruct.run(started.ctx, { action: "run" });
+        assert.equal(result(started).error, undefined);
+        assert.ok(existsSync(join(output, "PenforgeUI", "README.md")));
+    });
+
     test("refuses without a folder, with a missing or foreign one, and for other project types", async () => {
         const code = async (started: FakeRun) => {
             await assert.rejects(Promise.resolve(instruct.run(started.ctx, { action: "run" })));

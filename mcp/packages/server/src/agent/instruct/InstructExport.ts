@@ -155,8 +155,9 @@ export class InstructExport {
     /** The `PenforgeUI` folder to write, checked again before every run. */
     private folder(): string {
         const type = this.ctx.context.projectType;
-        if (type === "game" || type === "existing") {
-            throw new InstructError("wrong-type", "Instruct is for web and mobile projects");
+        // the Re-Design of a Game UI project writes this folder itself
+        if (type === "game") {
+            throw new InstructError("wrong-type", "Instruct is for web, mobile and existing projects");
         }
         const workspace = this.ctx.workspace as WorkflowWorkspaceApi & { outputFolder?: ProjectOutput | null };
         const root = workspace.outputFolder?.outputRoot;

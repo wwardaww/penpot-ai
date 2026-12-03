@@ -301,6 +301,19 @@ describe("refused folders", () => {
             projectType: "game",
         } as AgentContext);
         assert.equal(await refusal(send("set", "project-g", user)), "bad-request");
+        assert.equal(await refusal(send("set", "project-g", user, "instruct")), "bad-request");
+
+        // an Existing project builds on its linked folder, but Instruct writes where the user says
+        await workspaces.open({
+            projectId: "project-e",
+            teamId: "t",
+            fileId: "f",
+            projectType: "existing",
+        } as AgentContext);
+        assert.equal(await refusal(send("set", "project-e", user)), "bad-request");
+        const spec = join(user, "spec-e");
+        mkdirSync(spec);
+        assert.deepEqual((await send("set", "project-e", spec, "instruct")).output, { state: "ready", path: spec });
 
         const release = BuildLock.tryAcquire((await workspaces.get("project-a")).root)!;
         assert.equal(await refusal(send("set", "project-a", user)), "build-running");

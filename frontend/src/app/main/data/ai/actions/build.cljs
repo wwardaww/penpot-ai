@@ -96,6 +96,23 @@
   :run (fn [_]
          (st/emit! (instruct/start)))})
 
+;; An Existing project changes its code with Re-Design; Instruct sits in
+;; the dropdown of that button and writes the specification to a folder
+;; the user picks, as in web and mobile projects. A Game UI project gets
+;; such a folder from its Re-Design already.
+(actions/register-action!
+ {:id :ai/instruct-existing
+  :label #(tr "penforge.instruct.action")
+  :icon i/document
+  :order 91
+  :split-of :ai/redesign-code
+  :scopes #{:island :main-menu :command-palette}
+  :visible? (fn [state]
+              (= :existing (get-in state [:penforge-project-settings (:current-project-id state)])))
+  :enabled? (fn [state] (not (building? state)))
+  :run (fn [_]
+         (st/emit! (instruct/start)))})
+
 (actions/register-action!
  {:id :ai/build-instructions
   :label #(tr "penforge.actions.build-instructions")

@@ -102,7 +102,8 @@ export class OutputService {
         message: ProjectOutputPreviewMessage | ProjectOutputSetMessage
     ): Promise<OutputRequest> {
         const info = await workspace.readJson<Partial<ProjectInfo> | null>("project.json", null);
-        if (info?.platform === "game" || info?.platform === "existing") {
+        // an Existing project changes its code on its linked folder; only Instruct writes elsewhere
+        if (info?.platform === "game" || (info?.platform === "existing" && message.purpose !== "instruct")) {
             throw new AgentError("bad-request", "This project works on its linked folder");
         }
         return {
