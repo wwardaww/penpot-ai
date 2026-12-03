@@ -17,6 +17,15 @@ export interface PenpotTokenSet {
     tokens: PenpotToken[];
 }
 
+/** Token theme as read from the Penpot file: the sets it turns on. */
+export interface PenpotTokenTheme {
+    /** theme group; activating a theme turns the other themes of its group off */
+    group: string;
+    name: string;
+    active: boolean;
+    sets: string[];
+}
+
 /** Tokens of the open Penpot file, as read by {@link PenpotTokenReader}. */
 export interface PenpotTokenSnapshot {
     fileName: string;
@@ -24,6 +33,8 @@ export interface PenpotTokenSnapshot {
     sets: PenpotTokenSet[];
     /** active themes, `group/name` or `name` */
     activeThemes: string[];
+    /** every theme of the file */
+    themes?: PenpotTokenTheme[];
 }
 
 /** Layer of a shadow token. */
@@ -254,6 +265,88 @@ export class DesignTokens {
             [...skipped].filter((name) => !byName.has(name)).sort(),
             [...refused.values()].sort((a, b) => a.name.localeCompare(b.name))
         );
+    }
+
+    /**
+     * Label of a theme: `group/name`, or `name` without a group.
+     *
+     * @param theme - the theme
+     */
+    public static themeLabel(theme: PenpotTokenTheme): string {
+        return theme.group ? `${theme.group}/${theme.name}` : theme.name;
+    }
+
+    /**
+     * Resolves the tokens as they are once a theme is activated: the theme's sets replace those of
+     * the other themes of its group. Penpot resolves only the active sets, so the references of
+     * an inactive theme are resolved here; a value that is more than one reference (math) keeps
+     * Penpot's value when its set is active, and is skipped otherwise.
+     *
+     * @param snapshot - the tokens as read from Penpot
+     * @param theme - one of the snapshot's themes
+     */
+    public static forTheme(snapshot: PenpotTokenSnapshot, theme: PenpotTokenTheme): DesignTokens {
+        if (theme.active) {
+            return DesignTokens.fromSnapshot(snapshot);
+        }
+        const sameGroup = (snapshot.themes ?? []).filter(
+            (other) => other.group === theme.group && other.name !== theme.name
+        );
+        const replaced = new Set(sameGroup.flatMap((other) => other.sets));
+        const on = new Set([
+            ...snapshot.sets.filter((set) => set.active && !replaced.has(set.name)).map((set) => set.name),
+            ...theme.sets,
+        ]);
+        const winners = new Map<string, PenpotToken>();
+        for (const set of snapshot.sets) {
+            if (on.has(set.name)) {
+                for (const token of set.tokens) {
+                    winners.set(token.name, token);
+                }
+            }
+        }
+        const resolveName = (name: string, seen: Set<string>): unknown => {
+            const token = winners.get(name);
+            if (token === undefined || seen.has(name)) {
+                return undefined;
+            }
+            return resolveValue(token.value, new Set([...seen, name]));
+        };
+        const resolveValue = (value: unknown, seen: Set<string>): unknown => {
+            if (typeof value === "string") {
+                const reference = /^\s*\{([^{}]+)\}\s*$/.exec(value);
+                if (reference) {
+                    return resolveName(reference[1].trim(), seen);
+                }
+                return value.includes("{") ? undefined : value;
+            }
+            if (typeof value === "number" || typeof value === "boolean") {
+                return value;
+            }
+            if (Array.isArray(value)) {
+                const items = value.map((item) => resolveValue(item, seen));
+                return items.includes(undefined) ? undefined : items;
+            }
+            if (typeof value === "object" && value !== null) {
+                const entries = Object.entries(value).map(([key, item]) => [key, resolveValue(item, seen)] as const);
+                return entries.some(([, item]) => item === undefined) ? undefined : Object.fromEntries(entries);
+            }
+            return undefined;
+        };
+        const sets = snapshot.sets.map((set) => ({
+            name: set.name,
+            active: on.has(set.name),
+            tokens: set.tokens.map((token) => {
+                const resolved = resolveValue(token.value, new Set([token.name]));
+                return { ...token, resolved: resolved ?? (set.active ? token.resolved : null) };
+            }),
+        }));
+        return DesignTokens.fromSnapshot({
+            fileName: snapshot.fileName,
+            sets,
+            activeThemes: [DesignTokens.themeLabel(theme)],
+            themes: snapshot.themes,
+        });
     }
 
     /** Tells whether a token name can become an export group path and a code name. */

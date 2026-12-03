@@ -30,6 +30,12 @@ return {
     .filter((th) => th.active)
     .map((th) => (th.group ? str(th.group) + "/" : "") + str(th.name)),
   sets: catalog.sets.map((s) => ({ name: str(s.name), active: !!s.active, tokens: s.tokens.map(read) })),
+  themes: catalog.themes.map((th) => ({
+    group: str(th.group),
+    name: str(th.name),
+    active: !!th.active,
+    sets: (th.activeSets || []).map((s) => str(s.name)),
+  })),
 };`;
 
     /**
@@ -70,6 +76,14 @@ return {
         return {
             fileName: typeof snapshot.fileName === "string" ? snapshot.fileName : "",
             activeThemes: Array.isArray(snapshot.activeThemes) ? snapshot.activeThemes.map(String) : [],
+            themes: Array.isArray(snapshot.themes)
+                ? snapshot.themes.map((theme) => ({
+                      group: String(theme?.group ?? ""),
+                      name: String(theme?.name ?? ""),
+                      active: theme?.active === true,
+                      sets: Array.isArray(theme?.sets) ? theme.sets.map(String) : [],
+                  }))
+                : [],
             sets: snapshot.sets.map((set) => ({
                 name: String(set?.name ?? ""),
                 active: set?.active === true,

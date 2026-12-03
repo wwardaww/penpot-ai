@@ -76,8 +76,8 @@ const OUTLINE = {
     ],
 };
 
-/** Penpot tools of the test file; `failing` captures fail on every try. */
-function tools(failing: string[] = []) {
+/** Penpot tools of the test file; `failing` captures fail on every try; `tokens` is the token read. */
+function tools(failing: string[] = [], tokens: unknown = null) {
     return (name: string, args: any) => {
         switch (name) {
             case "list_boards":
@@ -96,6 +96,9 @@ function tools(failing: string[] = []) {
                 if (String(args.code).includes("visit(shape, false, true)")) {
                     const board = BOARDS.find((b) => String(args.code).includes(JSON.stringify(b.id)));
                     return okJson({ result: board ? { ...OUTLINE, name: board.name } : null, log: "" });
+                }
+                if (tokens !== null && String(args.code).includes("penpot.library.local.tokens")) {
+                    return okJson({ result: tokens, log: "" });
                 }
                 return String(args.code).includes("b-home")
                     ? okJson({ result: FACTS, log: "" })
@@ -198,6 +201,43 @@ describe("instruct", () => {
         assert.equal(existsSync(join(workspace.metaDir, "instruct")), false);
         assert.equal(workspace.appSrcDir, workspace.internalAppDir);
         assert.deepEqual(started.questions, []);
+    });
+
+    test("tokens.json holds the tokens of every theme, and the README names them", async () => {
+        const token = (name: string, value: string, resolved: string) => ({
+            name,
+            type: "color",
+            value,
+            resolved,
+            description: "",
+        });
+        const snapshot = {
+            fileName: "App",
+            activeThemes: ["Mode/Light"],
+            sets: [
+                { name: "Light", active: true, tokens: [token("color.surface", "#FFFFFF", "#FFFFFF")] },
+                // Penpot resolves an inactive set with the active values
+                { name: "Dark", active: false, tokens: [token("color.surface", "#1A1E20", "#FFFFFF")] },
+                { name: "Base", active: true, tokens: [token("color.card", "{color.surface}", "#FFFFFF")] },
+            ],
+            themes: [
+                { group: "Mode", name: "Light", active: true, sets: ["Base", "Light"] },
+                { group: "Mode", name: "Dark", active: false, sets: ["Base", "Dark"] },
+            ],
+        };
+        const started = await run({ projectType: "web", tool: tools([], snapshot), turn: guideTurn() });
+
+        await instruct.run(started.ctx, { action: "run" });
+
+        const json = JSON.parse(readFileSync(join(output, "PenforgeUI", "tokens.json"), "utf8"));
+        assert.equal(json.designTokens.color.surface.$value, "#ffffff", "the design tokens stay the active ones");
+        assert.deepEqual(Object.keys(json.themes), ["Mode/Light", "Mode/Dark"]);
+        assert.equal(json.themes["Mode/Light"].color.card.$value, "#ffffff");
+        assert.equal(json.themes["Mode/Dark"].color.surface.$value, "#1a1e20");
+        assert.equal(json.themes["Mode/Dark"].color.card.$value, "#1a1e20");
+        const readme = readFileSync(join(output, "PenforgeUI", "README.md"), "utf8");
+        assert.match(readme, /Themes: Mode\/Light, Mode\/Dark\./);
+        assert.match(readme, /screens show Mode\/Light/);
     });
 
     test("the daemon writes the design data; Claude adds notes in one turn, without tools", async () => {

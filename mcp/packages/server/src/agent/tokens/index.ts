@@ -6,6 +6,7 @@ export {
     DesignTokens,
     type DesignToken,
     type PenpotTokenSnapshot,
+    type PenpotTokenTheme,
     type RefusedToken,
     type TokenCategory,
     type TokenChanges,

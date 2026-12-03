@@ -174,19 +174,41 @@ return { colors, typographies, fonts: Object.values(fonts), assets };
     }
 
     /**
-     * Writes `tokens.json`: colours, type scale, spacing, radii and the design tokens (DTCG).
+     * Writes `tokens.json`: colours, type scale, spacing, radii and the design tokens (DTCG). With
+     * more than one token theme (light and dark, say), `themes` holds the tokens of each theme.
      *
      * @param out - the spec folder
      * @param facts - the design facts
      * @param generator - name of the export, recorded in the file
+     * @returns the token themes (`group/name`) with the active ones, both empty without themes
      */
-    public async tokens(out: string, facts: DesignFacts, generator: string): Promise<void> {
+    public async tokens(
+        out: string,
+        facts: DesignFacts,
+        generator: string
+    ): Promise<{ themes: string[]; active: string[] }> {
         let designTokens: unknown = {};
+        let themes: Record<string, unknown> | undefined;
+        let found = { themes: [] as string[], active: [] as string[] };
         let spacing: Array<{ name: string; value: number }> = [];
         let radii: Array<{ name: string; value: number }> = [];
         try {
-            const tokens = DesignTokens.fromSnapshot(await new PenpotTokenReader(this.ctx.tools).read());
+            const snapshot = await new PenpotTokenReader(this.ctx.tools).read();
+            const tokens = DesignTokens.fromSnapshot(snapshot);
             designTokens = tokens.toDtcg();
+            const list = (snapshot.themes ?? []).filter((theme) => theme.sets.length > 0);
+            if (list.length > 1) {
+                themes = Object.fromEntries(
+                    list.map((theme) => [
+                        DesignTokens.themeLabel(theme),
+                        DesignTokens.forTheme(snapshot, theme).toDtcg(),
+                    ])
+                );
+                found = {
+                    themes: list.map((theme) => DesignTokens.themeLabel(theme)),
+                    active: list.filter((theme) => theme.active).map((theme) => DesignTokens.themeLabel(theme)),
+                };
+            }
             const dimension = (category: string) =>
                 tokens.tokens
                     .filter((token) => token.category === category && token.value.kind === "dimension")
@@ -207,8 +229,10 @@ return { colors, typographies, fonts: Object.values(fonts), assets };
             spacing,
             radii,
             designTokens,
+            ...(themes ? { themes } : {}),
         };
         await writeFile(join(out, "tokens.json"), `${JSON.stringify(tokensJson, null, 2)}\n`, "utf8");
+        return found;
     }
 
     /**

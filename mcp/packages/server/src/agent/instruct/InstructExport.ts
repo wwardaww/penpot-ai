@@ -118,7 +118,7 @@ export class InstructExport {
         const facts = await this.spec.facts(boards);
         const assets = await this.spec.assets(out, facts.assets);
         this.progress("tokens", "Writing tokens and fonts");
-        await this.spec.tokens(out, facts, InstructExport.GENERATOR);
+        const themes = await this.spec.tokens(out, facts, InstructExport.GENERATOR);
         await writeFile(
             join(out, "fonts.md"),
             DesignSpecExport.fontsMarkdown(facts, {
@@ -132,7 +132,7 @@ export class InstructExport {
         await target.publish(out, true);
         const edges = await this.flows();
         await this.writeGuides(boards, out, screens, edges, () => target.publish(out, true));
-        await writeFile(join(out, "README.md"), this.readme(boards, screens, assets, edges), "utf8");
+        await writeFile(join(out, "README.md"), this.readme(boards, screens, assets, edges, themes), "utf8");
         this.checkCancelled();
         this.progress("write", "Writing the folder");
         const published = await target.publish(out);
@@ -231,7 +231,13 @@ export class InstructExport {
         );
     }
 
-    private readme(boards: ScreenBoard[], screens: ScreenFiles[], assets: number, edges: FlowEdge[]): string {
+    private readme(
+        boards: ScreenBoard[],
+        screens: ScreenFiles[],
+        assets: number,
+        edges: FlowEdge[],
+        themes: { themes: string[]; active: string[] }
+    ): string {
         const slugs = new Map(boards.map((board, index) => [board.boardId, screens[index]]));
         const links = edges
             .filter((edge) => slugs.has(edge.from) && slugs.has(edge.to))
@@ -251,6 +257,13 @@ export class InstructExport {
             "- `screens/` — every screen as PNG at 1× and 2× (`<screen>@2x.png`).",
             `- \`assets/\` — ${assets} icons and images (PNG at 2×, SVG for vector icons).`,
             "- `tokens.json` — colours, type scale, spacing, radii and the design tokens (DTCG).",
+            ...(themes.themes.length > 1
+                ? [
+                      `- Themes: ${themes.themes.join(", ")}. \`tokens.json\` → \`themes\` holds the tokens of each; the` +
+                          ` screens show ${themes.active.length > 0 ? themes.active.join(", ") : "the active sets"}.` +
+                          " Build every theme from its tokens and let the user switch between them.",
+                  ]
+                : []),
             "- `fonts.md` — font families, sizes and where to get them.",
             this.mobile
                 ? "- `guides/` — one guide per screen: layout tree, sizes and safe areas, states, flows, animations."

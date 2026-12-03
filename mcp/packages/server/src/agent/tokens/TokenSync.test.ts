@@ -77,7 +77,16 @@ class FakePenpot {
         }
         const penpot = {
             currentFile: { name: "Todo" },
-            library: { local: { tokens: { themes: [{ group: "", name: "Light", active: true }], sets: this.sets } } },
+            library: {
+                local: {
+                    tokens: {
+                        themes: [
+                            { group: "", name: "Light", active: true, activeSets: this.sets.filter((s) => s.active) },
+                        ],
+                        sets: this.sets,
+                    },
+                },
+            },
         };
         const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor as new (
             ...names: string[]
@@ -1010,4 +1019,70 @@ test("reader: the script reads sets, resolved values and active themes", async (
     assert.equal(snapshot.fileName, "Todo");
     assert.deepEqual(snapshot.activeThemes, ["Light"]);
     assert.equal(snapshot.sets[0].tokens[0].resolved, "#6C5CE7");
+    assert.deepEqual(snapshot.themes, [{ group: "", name: "Light", active: true, sets: ["core"] }]);
+});
+
+/** Light and dark themes as Penpot gives them: inactive sets carry the values of the active ones. */
+function themed(): PenpotTokenSnapshot {
+    const token = (name: string, type: string, value: unknown, resolved: unknown) => ({
+        name,
+        type,
+        value,
+        resolved,
+        description: "",
+    });
+    return {
+        fileName: "App",
+        activeThemes: ["Mode/Light", "Brand/Blue"],
+        sets: [
+            {
+                name: "Light",
+                active: true,
+                tokens: [token("color.surface", "color", "#FFFFFF", "#FFFFFF")],
+            },
+            {
+                name: "Dark",
+                active: false,
+                tokens: [
+                    token("color.surface", "color", "#1A1E20", "#FFFFFF"),
+                    token("space.double", "spacing", "{space.4} * 2", 8),
+                ],
+            },
+            {
+                name: "Base",
+                active: true,
+                tokens: [
+                    token("color.card", "color", "{color.surface}", "#FFFFFF"),
+                    token("space.4", "spacing", "4", 4),
+                    token("space.8", "spacing", "{space.4} * 2", 8),
+                    token("color.loop", "color", "{color.loop}", null),
+                ],
+            },
+            { name: "Blue", active: true, tokens: [token("color.brand", "color", "#2A5795", "#2A5795")] },
+        ],
+        themes: [
+            { group: "Mode", name: "Light", active: true, sets: ["Base", "Light"] },
+            { group: "Mode", name: "Dark", active: false, sets: ["Base", "Dark"] },
+            { group: "Brand", name: "Blue", active: true, sets: ["Blue"] },
+        ],
+    };
+}
+
+test("tokens: an inactive theme resolves its own sets and references", () => {
+    const snapshot = themed();
+    const dark = DesignTokens.forTheme(snapshot, snapshot.themes![1]);
+    const value = (name: string) => dark.tokens.find((t) => t.name === name)?.value;
+    assert.deepEqual(value("color.surface"), { kind: "color", value: "#1a1e20" });
+    assert.deepEqual(value("color.card"), { kind: "color", value: "#1a1e20" }, "a reference follows the theme");
+    assert.deepEqual(value("color.brand"), { kind: "color", value: "#2a5795" }, "another group's theme stays");
+    assert.deepEqual(value("space.8"), { kind: "dimension", value: 8 }, "math of an active set keeps Penpot's value");
+    assert.equal(value("space.double"), undefined, "math of an inactive set cannot be resolved");
+    assert.equal(value("color.loop"), undefined);
+    assert.deepEqual(dark.activeSets, ["Dark", "Base", "Blue"]);
+    assert.deepEqual(dark.activeThemes, ["Mode/Dark"]);
+
+    const light = DesignTokens.forTheme(snapshot, snapshot.themes![0]);
+    assert.deepEqual(light.tokens, DesignTokens.fromSnapshot(snapshot).tokens, "the active theme is Penpot's");
+    assert.equal(DesignTokens.themeLabel(snapshot.themes![1]), "Mode/Dark");
+    assert.equal(DesignTokens.themeLabel({ group: "", name: "Dark", active: false, sets: [] }), "Dark");
 });
