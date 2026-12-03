@@ -22,6 +22,19 @@
   "Keys a saved commit takes from its queue entry."
   [:file-id :file-revn :file-vern :features])
 
+(defn terminal-status?
+  "True when a persistence snapshot releases waiters: a failed save, or
+  a settled (`nil` / `:saved`) empty queue and buffer. Anything else —
+  `:pending`, `:saving`, the `:retrying` episode, or commits still in the
+  buffer (the status turns `:saved` as soon as the queue empties) — keeps
+  waiting."
+  [{:keys [status queue buffer]}]
+  (boolean
+   (or (= status :error)
+       (and (empty? queue)
+            (empty? buffer)
+            (or (nil? status) (= status :saved))))))
+
 (defn queue-entry
   "Merges `commits` of one file, oldest first, into a queue entry."
   [[commit :as commits]]

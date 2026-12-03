@@ -8,7 +8,9 @@
   (:require
    [app.config :as cf]
    [app.main.router :as rt]
-   [cljs.test :as t :include-macros true]))
+   [app.util.dom :as dom]
+   [cljs.test :as t :include-macros true]
+   [potok.v2.core :as ptk]))
 
 (def ^:private test-routes
   #{:auth-login :auth-register :dashboard-recent :workspace})
@@ -69,3 +71,42 @@
   (with-redefs [rt/get-current-token (constantly "?screen=workspace&team-id=t1")]
     (t/is (= "screen=workspace&team-id=t1"
              (rt/get-current-query-string)))))
+
+(defn- fake-window
+  "A window as `dom/reserve-window` returns it, recording what it loads."
+  [closed?]
+  #js {:closed closed? :location #js {:href "about:blank"} :focused false
+       :focus (fn [] (this-as w (set! (.-focused ^js w) true)))})
+
+(t/deftest navigate-loads-the-route-in-a-reserved-window
+  (let [window (fake-window false)
+        opened (atom [])]
+    (with-redefs [dom/open-new-window (fn
+                                        ([uri] (swap! opened conj [uri]))
+                                        ([uri name] (swap! opened conj [uri name]))
+                                        ([uri name features] (swap! opened conj [uri name features])))]
+      (ptk/effect (rt/nav :workspace {:file-id "file-1"}
+                          ::rt/new-window true
+                          ::rt/window-name "viewer-1"
+                          ::rt/window window)
+                  {:router test-routes}
+                  nil))
+    (t/is (re-find #"\?screen=workspace&file-id=file-1$" (.. window -location -href)))
+    (t/is (true? (.-focused window)))
+    (t/is (empty? @opened) "no other window opens")))
+
+(t/deftest navigate-opens-a-new-window-when-the-reserved-one-was-closed
+  (let [window (fake-window true)
+        opened (atom [])]
+    (with-redefs [dom/open-new-window (fn
+                                        ([uri] (swap! opened conj [uri]))
+                                        ([uri name] (swap! opened conj [uri name]))
+                                        ([uri name features] (swap! opened conj [uri name features])))]
+      (ptk/effect (rt/nav :workspace {:file-id "file-1"}
+                          ::rt/new-window true
+                          ::rt/window-name "viewer-1"
+                          ::rt/window window)
+                  {:router test-routes}
+                  nil))
+    (t/is (= "about:blank" (.. window -location -href)))
+    (t/is (= ["viewer-1" nil] (rest (first @opened))))))

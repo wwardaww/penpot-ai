@@ -17,10 +17,14 @@
    [app.common.types.team :as ctt]
    [app.common.uuid :as uuid]
    [app.main.data.common :as dcm]
+   [app.main.data.persistence :as-alias dps]
    [app.main.router :as rt]
+   [app.main.store :as st]
+   [app.util.dom :as dom]
    [beicon.v2.core :as rx]
    [cljs.test :as t :include-macros true]
    [frontend-tests.helpers.async :as async]
+   [frontend-tests.helpers.mock :as mock]
    [potok.v2.core :as ptk]))
 
 (def ^:private file-id (uuid/next))
@@ -207,3 +211,98 @@
     (t/is (false? (get-in state [:team :permissions :can-edit])))
     (t/is (false? (get-in state [:teams current-team-id :permissions :can-edit])))
     (t/is (true? (get-in state [:teams other-team-id :permissions :can-edit])))))
+
+;; The viewer loads the file from the backend, so it must not open before
+;; the workspace has sent its changes: switching a token theme updates
+;; every screen, and a viewer opened during that save showed the old
+;; theme.
+
+(def ^:private page-id (uuid/next))
+
+(defn- event-types
+  [events]
+  (mapv #(if (keyword? %) % (ptk/type %)) events))
+
+(defn- with-viewer-mocks
+  "Runs `body` with the store in `store` and window reservations recorded
+  in `reserved`; a reservation returns the window `{:name <name>}`."
+  [store reserved body]
+  (mock/with-mocks*
+    {st/state           store
+     dom/reserve-window (fn [name]
+                          (swap! reserved conj name)
+                          {:name name})}
+    (body)))
+
+(t/deftest ^:async go-to-viewer-opens-at-once-when-everything-is-saved
+  (let [store    (atom {:persistence {:status :saved :queue #queue [] :buffer []}})
+        reserved (atom [])]
+    (await
+     (with-viewer-mocks store reserved
+       (^:async fn []
+         (let [events (await (emitted (dcm/go-to-viewer :file-id file-id :page-id page-id)
+                                      @store))]
+           (t/is (= [::dps/force-persist ::rt/navigate] (event-types events)))
+           (t/is (= :viewer (:id @(last events))))
+           (t/is (empty? @reserved) "no window is reserved")))))))
+
+(t/deftest ^:async go-to-viewer-waits-for-unsaved-changes
+  (let [store    (atom {:persistence {:status :pending :queue #queue [{:id 1}] :buffer []}})
+        reserved (atom [])
+        events   (atom [])]
+    (await
+     (with-viewer-mocks store reserved
+       (^:async fn []
+         (let [done (async/observe (ptk/watch (dcm/go-to-viewer :file-id file-id :page-id page-id)
+                                              @store
+                                              (rx/subject))
+                                   :on-next #(swap! events conj %))]
+           (await (async/wait-for #(seq @events) "the changes are sent"))
+           (await (async/settle))
+           (t/is (= [::dps/force-persist] (event-types @events))
+                 "no navigation while the changes are unsaved")
+           (t/is (= [(str "viewer-" file-id)] @reserved)
+                 "the viewer window opens at once")
+           (swap! store assoc :persistence {:status :saved :queue #queue [] :buffer []})
+           (await done)
+           (t/is (= [::dps/force-persist ::rt/navigate] (event-types @events)))
+           (t/is (= {:file-id file-id :page-id page-id :section :interactions}
+                    (:params @(last @events))))
+           (t/is (= {:name (str "viewer-" file-id)}
+                    (::rt/window (:options @(last @events))))
+                 "the viewer loads in the window opened at once")))))))
+
+(t/deftest ^:async go-to-viewer-opens-a-new-window-when-none-could-be-reserved
+  (let [store (atom {:persistence {:status :pending :queue #queue [{:id 1}] :buffer []}})]
+    (await
+     (mock/with-mocks*
+       {st/state           store
+        dom/reserve-window (constantly nil)}
+       (^:async fn []
+         (let [events (atom [])
+               done   (async/observe (ptk/watch (dcm/go-to-viewer :file-id file-id :page-id page-id)
+                                                @store
+                                                (rx/subject))
+                                     :on-next #(swap! events conj %))]
+           (await (async/wait-for #(seq @events) "the changes are sent"))
+           (swap! store assoc :persistence {:status :saved :queue #queue [] :buffer []})
+           (await done)
+           (let [options (:options @(last @events))]
+             (t/is (not (contains? options ::rt/window)))
+             (t/is (true? (::rt/new-window options))))))))))
+
+(t/deftest ^:async go-to-viewer-opens-when-the-save-fails
+  (let [store    (atom {:persistence {:status :saving :queue #queue [{:id 1}] :buffer []}})
+        reserved (atom [])]
+    (await
+     (with-viewer-mocks store reserved
+       (^:async fn []
+         (let [events (atom [])
+               done   (async/observe (ptk/watch (dcm/go-to-viewer :file-id file-id :page-id page-id)
+                                                @store
+                                                (rx/subject))
+                                     :on-next #(swap! events conj %))]
+           (await (async/wait-for #(seq @events) "the changes are sent"))
+           (swap! store assoc-in [:persistence :status] :error)
+           (await done)
+           (t/is (= [::dps/force-persist ::rt/navigate] (event-types @events)))))))))

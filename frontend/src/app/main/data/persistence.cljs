@@ -76,19 +76,6 @@
 ;; Longer than the stall threshold so a hung save is reported before it is retried.
 (def ^:private save-request-timeout-ms (* 7 60 1000))
 
-(defn terminal-status?
-  "True when a persistence snapshot releases waiters: a failed save, or
-  a settled (`nil` / `:saved`) empty queue and buffer. Anything else —
-  `:pending`, `:saving`, the `:retrying` episode, or commits still in the
-  buffer (the status turns `:saved` as soon as the queue empties) — keeps
-  waiting."
-  [{:keys [status queue buffer]}]
-  (boolean
-   (or (= status :error)
-       (and (empty? queue)
-            (empty? buffer)
-            (or (nil? status) (= status :saved))))))
-
 (defn wait-persisted-or-error
   "Returns an observable that emits the first terminal persistence status
    (nil | :saved) and completes. Raises when the queue has failed and, with
@@ -96,7 +83,7 @@
   ([] (wait-persisted-or-error save-wait-timeout-ms))
   ([timeout-ms]
    (let [base (->> (rx/from-atom refs/persistence {:emit-current-value? true})
-                   (rx/filter terminal-status?)
+                   (rx/filter pcm/terminal-status?)
                    (rx/take 1)
                    (rx/mapcat (fn [{:keys [status error]}]
                                 (if (= status :error)

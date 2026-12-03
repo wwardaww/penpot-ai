@@ -96,7 +96,7 @@
         (with-save-mocks store
           (^:async fn []
             ;; Empty queue+buffer with :error is a terminal waiter release
-            ;; (see dps/terminal-status?).
+            ;; (see pcm/terminal-status?).
             (swap! store assoc-in [:persistence :status] :error)
             (swap! store assoc-in [:persistence :error]
                    {:type :persistence :code :save-permission-denied})

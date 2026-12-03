@@ -19,11 +19,12 @@
    [app.main.data.modal :as modal]
    [app.main.data.notifications :as ntf]
    [app.main.data.persistence :as-alias dps]
+   [app.main.data.persistence.commits :as pcm]
    [app.main.data.team :as dtm]
    [app.main.repo :as rp]
    [app.main.router :as rt]
    [app.main.store :as st]
-   [app.util.dom :as-alias dom]
+   [app.util.dom :as dom]
    [app.util.i18n :refer [tr]]
    [beicon.v2.core :as rx]
    [potok.v2.core :as ptk]))
@@ -563,7 +564,28 @@
                         (d/without-nils))]
         (rx/of (rt/nav :workspace params options))))))
 
+(def ^:private viewer-save-wait-ms
+  "How long the viewer waits for the workspace changes to be saved before
+  it opens anyway."
+  30000)
+
+(defn- wait-saved
+  "Completes, without values, once the workspace has no change left to
+  send, a save fails or `timeout-ms` passes."
+  [timeout-ms]
+  (->> (rx/from-atom st/state {:emit-current-value? true})
+       (rx/map :persistence)
+       (rx/filter pcm/terminal-status?)
+       (rx/take 1)
+       (rx/ignore)
+       (rx/timeout timeout-ms (rx/empty))))
+
 (defn go-to-viewer
+  "Opens the viewer of the file in its own window. The viewer loads the
+  file from the backend, so with changes still unsaved (a token theme
+  switch updates every screen) it opens once they are saved: the window
+  opens at once, while the click still allows it, and loads the viewer
+  after the save."
   [& {:keys [file-id page-id section frame-id index] :as options}]
   (ptk/reify ::go-to-viewer
     ptk/WatchEvent
@@ -592,8 +614,16 @@
             options (merge {::rt/new-window true
                             ::rt/window-name name}
                            options)]
-        (rx/of ::dps/force-persist
-               (rt/nav :viewer params options))))))
+        (if (pcm/terminal-status? (:persistence state))
+          (rx/of ::dps/force-persist
+                 (rt/nav :viewer params options))
+          (let [window  (dom/reserve-window name)
+                options (cond-> options
+                          (some? window) (assoc ::rt/window window))]
+            (rx/concat
+             (rx/of ::dps/force-persist)
+             (wait-saved viewer-save-wait-ms)
+             (rx/of (rt/nav :viewer params options)))))))))
 
 (defn go-to-dashboard-deleted
   [& {:keys [team-id] :as options}]

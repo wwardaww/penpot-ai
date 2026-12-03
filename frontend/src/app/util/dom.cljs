@@ -864,6 +864,27 @@
 
 ;; Warning: need to protect against reverse tabnabbing attack
 ;; https://www.comparitech.com/blog/information-security/reverse-tabnabbing/
+(defn reserve-window
+  "Opens an empty window named `name`, or finds the open one, without
+  loading anything in it, and returns it (nil when it cannot open).
+  `load-in-window` loads a page there later, also once the user gesture
+  that allows new windows is over."
+  [name]
+  (when (exists? js/window)
+    (.open js/window "" name)))
+
+(defn window-closed?
+  "True when the user closed `window`."
+  [^js window]
+  (boolean (.-closed window)))
+
+(defn load-in-window
+  "Loads `uri` in `window`, a window this page opened, and brings it to
+  the front."
+  [^js window uri]
+  (set! (.-href (.-location window)) (str uri))
+  (.focus window))
+
 (defn open-new-window
   ([uri]
    (open-new-window uri "_blank" "noopener,noreferrer"))

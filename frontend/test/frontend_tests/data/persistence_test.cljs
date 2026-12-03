@@ -831,17 +831,17 @@
   ;; Note: this intentionally avoids scripting the global store atom — it
   ;; is shared with the whole suite, so any test reading it observes
   ;; other namespaces' leftovers depending on run order.
-  (t/is (dps/terminal-status? {:status :error :queue [1]}))
-  (t/is (dps/terminal-status? {:status :saved :queue []}))
-  (t/is (dps/terminal-status? {:status nil :queue []}))
-  (t/is (dps/terminal-status? {:status nil :queue nil}))
-  (t/is (not (dps/terminal-status? {:status :retrying :queue [1]})))
-  (t/is (not (dps/terminal-status? {:status :saving :queue [1]})))
-  (t/is (not (dps/terminal-status? {:status :pending :queue [1]})))
-  (t/is (not (dps/terminal-status? {:status :saved :queue [1]})))
-  (t/is (not (dps/terminal-status? {:status :saved :queue [] :buffer [{:id 1}]}))
+  (t/is (pcm/terminal-status? {:status :error :queue [1]}))
+  (t/is (pcm/terminal-status? {:status :saved :queue []}))
+  (t/is (pcm/terminal-status? {:status nil :queue []}))
+  (t/is (pcm/terminal-status? {:status nil :queue nil}))
+  (t/is (not (pcm/terminal-status? {:status :retrying :queue [1]})))
+  (t/is (not (pcm/terminal-status? {:status :saving :queue [1]})))
+  (t/is (not (pcm/terminal-status? {:status :pending :queue [1]})))
+  (t/is (not (pcm/terminal-status? {:status :saved :queue [1]})))
+  (t/is (not (pcm/terminal-status? {:status :saved :queue [] :buffer [{:id 1}]}))
         "commits still buffered keep the waiters waiting")
-  (t/is (dps/terminal-status? {:status :error :queue [] :buffer [{:id 1}]})))
+  (t/is (pcm/terminal-status? {:status :error :queue [] :buffer [{:id 1}]})))
 
 ;; Scenario: the queue references a commit id with no matching commit
 ;; (plus a dangling run id) when persistence initializes. It must error
@@ -1491,7 +1491,7 @@
   (await
    (with-persistence
      (^:async fn [{:keys [file-id response requests requests$ store]}]
-       (let [released? #(dps/terminal-status? (:persistence @store))]
+       (let [released? #(pcm/terminal-status? (:persistence @store))]
          (ptk/emit! store (local-commit file-id) ::dps/force-persist)
          (await (async/wait-for #(= 1 (count @requests)) "the first edit is sent" {:signal requests$}))
          (ptk/emit! store (local-commit file-id))

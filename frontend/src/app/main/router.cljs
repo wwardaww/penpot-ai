@@ -114,7 +114,11 @@
           (dissoc :exception)))))
 
 (defn navigate
-  [id params & {:keys [::replace ::new-window] :as options}]
+  "Navigates to the route `id`. With `::new-window` it opens the route in
+  the window named `::window-name`; with `::window`, a window that is
+  already open (see `dom/reserve-window`), it loads the route there
+  while that window is still open."
+  [id params & {:keys [::replace ::new-window ::window] :as options}]
   (ptk/reify ::navigate
     IDeref
     (-deref [_]
@@ -127,10 +131,16 @@
       (let [router (:router state)
             path   (resolve router id params)]
 
-        (if ^boolean new-window
+        (cond
+          (and (some? window) (not (dom/window-closed? window)))
+          (dom/load-in-window window (dm/str cf/public-uri path))
+
+          ^boolean new-window
           (let [name   (or (::window-name options) "_blank")
                 uri    (assoc cf/public-uri :query (some-> path (subs 1)))]
             (dom/open-new-window uri name nil))
+
+          :else
           (ts/asap
            #(if ^boolean replace
               (bhistory/replace-token! history-path-prefix path)
