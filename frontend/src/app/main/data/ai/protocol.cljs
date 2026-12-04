@@ -78,13 +78,22 @@
                      [:base64 {:optional true} :string]]]]
    [:path {:optional true} :string]])
 
+(def schema:penpot-file-attachment
+  "Another Penpot file of the project, attached for reference: the AI
+  reads it with `read_project_file` and never changes it."
+  [:map {:title "PenpotFileAttachment"}
+   [:kind [:= "penpot-file"]]
+   [:file-id :string]
+   [:name :string]])
+
 (def schema:attachment
   [:multi {:dispatch :kind :title "Attachment"}
    ["node" schema:node-attachment]
    ["comment" schema:comment-attachment]
    ["image" schema:image-attachment]
    ["file" schema:file-attachment]
-   ["folder" schema:folder-attachment]])
+   ["folder" schema:folder-attachment]
+   ["penpot-file" schema:penpot-file-attachment]])
 
 (def file-limits
   "Limits of file attachments; mirror of `FILE_ATTACHMENT_LIMITS` in
@@ -767,6 +776,13 @@
   {:kind "folder"
    :name name
    :files (mapv #(select-keys % [:path :size :base64]) files)})
+
+(defn penpot-file-attachment
+  "Build the attachment of another Penpot file of the project."
+  [file-id name]
+  {:kind "penpot-file"
+   :file-id (str file-id)
+   :name (or name "")})
 
 (defn node-attachment
   "Build a node attachment from a shape."

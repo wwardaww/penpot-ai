@@ -45,6 +45,11 @@ const attachment = z.discriminatedUnion("kind", [
             )
             .max(1000),
     }),
+    z.object({
+        kind: z.literal("penpot-file"),
+        fileId: id,
+        name: z.string().max(255),
+    }),
 ]);
 
 /**

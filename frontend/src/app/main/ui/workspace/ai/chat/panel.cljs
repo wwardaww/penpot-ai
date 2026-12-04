@@ -15,6 +15,7 @@
    [app.main.data.helpers :as dsh]
    [app.main.refs :as refs]
    [app.main.render :as render]
+   [app.main.repo :as rp]
    [app.main.store :as st]
    [app.main.ui.components.dropdown-menu :refer [dropdown-menu*
                                                  dropdown-menu-item*]]
@@ -37,6 +38,7 @@
    [app.util.i18n :refer [tr]]
    [app.util.keyboard :as kbd]
    [app.util.shape-icon :as usi]
+   [beicon.v2.core :as rx]
    [cuerdas.core :as str]
    [okulary.core :as l]
    [promesa.core :as p]
@@ -50,6 +52,15 @@
 
 (def ^:private ref:persona
   (l/derived client/get-persona st/state))
+
+;; the open file and its project, for the project file picker
+(def ^:private ref:open-file
+  (l/derived (fn [state]
+               (let [file (dsh/lookup-file state)]
+                 (when (some? (:project-id file))
+                   (select-keys file [:id :project-id]))))
+             st/state
+             =))
 
 ;; W38: the chat of a linked project waits for its background read
 (def ^:private ref:locked
@@ -120,6 +131,8 @@
        "file" [:> file-thumbnail* {:mime mime :base64 base64}]
        "folder" [:span {:class (stl/css :thumbnail)}
                  [:> icon* {:icon-id i/folder :size "s"}]]
+       "penpot-file" [:span {:class (stl/css :thumbnail)}
+                      [:> icon* {:icon-id i/board :size "s"}]]
        [:> node-thumbnail* {:node-id node-id :type type}])
      [:span {:class (stl/css :chip-name) :title label} label]
      (when on-remove
@@ -632,6 +645,57 @@
                 :class (stl/css :attach-menu-icon)}]
      [:span label]]))
 
+(mf/defc project-file-item*
+  {::mf/private true}
+  [{:keys [id name on-picked]}]
+  (let [on-click
+        (mf/use-fn
+         (mf/deps id name on-picked)
+         (fn [_]
+           (st/emit! (chat/add-project-file id name))
+           (on-picked)))]
+    [:> attach-menu-item* {:icon i/board
+                           :label name
+                           :on-click on-click}]))
+
+(mf/defc project-file-menu*
+  "The other files of the open file's project; the picked one goes with
+  the next message so the AI reads it (read-only)."
+  {::mf/private true}
+  [{:keys [show on-close]}]
+  (let [{:keys [id project-id]} (mf/deref ref:open-file)
+        files* (mf/use-state nil)
+        files  (deref files*)]
+
+    (mf/with-effect [show project-id id]
+      (when (and show (some? project-id))
+        (reset! files* nil)
+        (let [subscription
+              (->> (rp/cmd! :get-project-files {:project-id project-id})
+                   (rx/subs! #(reset! files* (chat/other-project-files % id))
+                             (fn [_] (reset! files* :error))))]
+          #(rx/dispose! subscription))))
+
+    [:> dropdown-menu* {:show show
+                        :on-close on-close
+                        :class (stl/css :attach-menu)}
+     (cond
+       (nil? files)
+       [:li {:class (stl/css :attach-menu-note)} (tr "penforge.chat.attach.project-files.loading")]
+
+       (= :error files)
+       [:li {:class (stl/css :attach-menu-note)} (tr "penforge.chat.attach.project-files.error")]
+
+       (empty? files)
+       [:li {:class (stl/css :attach-menu-note)} (tr "penforge.chat.attach.project-files.empty")]
+
+       :else
+       (for [file files]
+         [:> project-file-item* {:key (str (:id file))
+                                 :id (:id file)
+                                 :name (:name file)
+                                 :on-picked on-close}]))]))
+
 (mf/defc composer*
   {::mf/private true}
   [{:keys [chat status connected locked]}]
@@ -645,6 +709,9 @@
         folder-ref   (mf/use-ref nil)
         menu*        (mf/use-state false)
         menu-open    (deref menu*)
+        files-menu*  (mf/use-state false)
+        files-open   (deref files-menu*)
+        open-file    (mf/deref ref:open-file)
         reserved-ref (mf/use-ref [])
         attachments  (:attachments chat)
         ;; one turn at a time; workflow runs do not block the chat
@@ -752,6 +819,18 @@
          (fn [_]
            (reset! menu* false)
            (some-> (mf/ref-val folder-ref) dom/click)))
+
+        on-pick-project-file
+        (mf/use-fn
+         (fn [event]
+           ;; the open menu closes on any document click; keep this one
+           ;; from closing the file list it opens
+           (dom/stop-propagation event)
+           (reset! menu* false)
+           (reset! files-menu* true)))
+
+        close-files-menu
+        (mf/use-fn #(reset! files-menu* false))
 
         on-folder-change
         (mf/use-fn
@@ -876,7 +955,13 @@
                                :on-click on-pick}]
         [:> attach-menu-item* {:icon i/folder
                                :label (tr "penforge.chat.attach.pick-folder")
-                               :on-click on-pick-folder}]]]
+                               :on-click on-pick-folder}]
+        (when (some? open-file)
+          [:> attach-menu-item* {:icon i/board
+                                 :label (tr "penforge.chat.attach.pick-project-file")
+                                 :on-click on-pick-project-file}])]
+       [:> project-file-menu* {:show files-open
+                               :on-close close-files-menu}]]
       [:> button* {:variant "primary"
                    :type "submit"
                    :disabled (or (not connected) locked busy (empty? (.trim text)))}

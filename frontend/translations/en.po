@@ -13549,6 +13549,22 @@ msgid "penforge.chat.attach.pick-folder"
 msgstr "Select folder"
 
 #: src/app/main/ui/workspace/ai/chat/panel.cljs
+msgid "penforge.chat.attach.pick-project-file"
+msgstr "Another file of this project"
+
+#: src/app/main/ui/workspace/ai/chat/panel.cljs
+msgid "penforge.chat.attach.project-files.loading"
+msgstr "Loading files…"
+
+#: src/app/main/ui/workspace/ai/chat/panel.cljs
+msgid "penforge.chat.attach.project-files.empty"
+msgstr "This project has no other file"
+
+#: src/app/main/ui/workspace/ai/chat/panel.cljs
+msgid "penforge.chat.attach.project-files.error"
+msgstr "Could not load the project's files"
+
+#: src/app/main/ui/workspace/ai/chat/panel.cljs
 msgid "penforge.chat.attach.folder-label"
 msgstr "%s (%s files)"
 

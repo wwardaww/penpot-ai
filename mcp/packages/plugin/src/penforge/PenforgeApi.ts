@@ -9,6 +9,8 @@ import { ScreenshotCapturer } from "./screenshot.ts";
 import { AnimationExporter } from "./animations-export.ts";
 import { AnimationWriter } from "./animations-write.ts";
 import type { ScreenshotFormat } from "./screenshot.ts";
+import { ProjectFileReader } from "./projectFiles.ts";
+import type { ReadFileOptions } from "./projectFiles.ts";
 
 /**
  * Plugin-side entry points of the Penforge typed MCP tools.
@@ -268,5 +270,22 @@ export class PenforgeApi {
             css,
             fontFaces,
         };
+    }
+
+    /**
+     * Lists the files of the open file's project (`list_project_files`).
+     */
+    public static listProjectFiles(): Promise<JsonObject> {
+        return ProjectFileReader.fromGlobal().list();
+    }
+
+    /**
+     * Reads an outline of a file of the project without opening or changing it
+     * (`read_project_file`).
+     *
+     * @param params - `fileId`, optional `pageId`, `nodeId` and `depth`
+     */
+    public static readProjectFile(params: ReadFileOptions): Promise<JsonObject> {
+        return ProjectFileReader.fromGlobal().read(params);
     }
 }

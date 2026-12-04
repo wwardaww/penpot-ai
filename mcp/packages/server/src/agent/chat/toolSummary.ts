@@ -11,7 +11,7 @@ export class ToolSummary {
 
     private static readonly PHRASES: [RegExp, string][] = [
         [
-            /^mcp__penpot__(get_node_properties|list_boards|get_prototype_graph|list_canvas_comments)$/,
+            /^mcp__penpot__(get_node_properties|list_boards|get_prototype_graph|list_canvas_comments|list_project_files|read_project_file)$/,
             "Reading the design",
         ],
         [/^mcp__penpot__(capture_node_screenshot|export_shape)$/, "Looking at the design"],

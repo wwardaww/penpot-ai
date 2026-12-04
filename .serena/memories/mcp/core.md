@@ -7,6 +7,7 @@
 
 - Keep each concern in one class or component with a small public surface. Prefer explicitly typed abstractions for non-trivial collaborators and concrete classes over interface-only object literals. Use braces even for single-line blocks. Start doc comments with a precise descriptive phrase; short inline comments start lowercase, longer explanations use sentences.
 - Extend `Tool` and register the tool in `PenpotMcpServer`. Let errors from `executeCore` reach the central handler. For a plugin task, keep input types in `packages/common/src/types.ts`, the server task in `packages/server/src/tasks/`, and the handler in `packages/plugin/src/task-handlers/`. Register the handler in `plugin.ts`; call `task.sendSuccess` on success and let failures propagate.
+- Other files of the open file's project: `list_project_files` and `read_project_file` call the Penforge-only `penpotMgmt.penforgeReadFile` (rejects every plugin but the bundled MCP one). The frontend loads the file like a library and builds a size-capped outline in `app.main.data.ai.file-outline`; nothing on that path can change the file. Chat `penpot-file` attachments get the overview inline from `AttachmentPrompt`.
 - For direct backend tools, start at `PenpotMcpServer` and `PenpotBackendClient`. Keep the tool schema aligned with the authoritative backend schema. For `submit_feedback`, keep the payload out of argument logs and distinguish a queued mail job from delivery.
 
 ## Local checks

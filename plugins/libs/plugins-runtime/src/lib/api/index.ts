@@ -459,6 +459,10 @@ export function createApi(
       checkPermission('content:read', false);
       return plugin.context.management!.openFile(fileId, options);
     },
+    penforgeReadFile(fileId, options) {
+      checkPermission('content:read', false);
+      return plugin.context.management!.penforgeReadFile(fileId, options);
+    },
     on(type, callback) {
       z.literal('workspacechange').parse(type);
       z.function().parse(callback);

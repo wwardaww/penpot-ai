@@ -1065,6 +1065,21 @@ export interface PenpotMgmt {
    * ```
    */
   openFile(fileId: string, options?: { teamId?: string }): Promise<void>;
+  /**
+   * Penforge: reads an outline of a file without opening or changing it.
+   * Only the bundled Penforge MCP plugin may call it; other plugins get a
+   * rejection. Requires `content:read`.
+   *
+   * - Without `pageId`: the file's pages with their top-level boards, and
+   *   its components, colors, typographies and tokens.
+   * - With `pageId`: the layer tree of that page, from `nodeId` when given,
+   *   `depth` levels deep (1 to 8, default 3).
+   * - Long lists stop at fixed limits; `truncated` holds their full sizes.
+   */
+  penforgeReadFile(
+    fileId: string,
+    options?: { pageId?: string; nodeId?: string; depth?: number },
+  ): Promise<Record<string, unknown>>;
   /** Subscribes to workspace availability and metadata changes. */
   on(
     type: 'workspacechange',

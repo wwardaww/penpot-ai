@@ -10,11 +10,13 @@ import { PenforgePluginTool } from "./PenforgePluginTool";
 import { PenforgeTools } from "./PenforgeTools";
 import { CaptureNodeScreenshotTool } from "./CaptureNodeScreenshotTool";
 import { PenforgeOverviewTool } from "./PenforgeOverviewTool";
+import { ReadProjectFileTool } from "./ReadProjectFileTool";
 
 let server: PenpotMcpServer;
 let client: Client;
 let previousEnv: NodeJS.ProcessEnv;
 let nextPort = 17_500;
+const FILE_ID = "22222222-2222-4222-8222-222222222222";
 
 beforeEach(async () => {
     previousEnv = { ...process.env };
@@ -156,6 +158,12 @@ test("each read tool calls its plugin helper with the expected parameters", asyn
     await client.callTool({ name: "list_boards", arguments: { pageId: "p1" } });
     await client.callTool({ name: "get_prototype_graph", arguments: {} });
     await client.callTool({ name: "generate_code_hints", arguments: { nodeId: "n1" } });
+    await client.callTool({ name: "list_project_files", arguments: {} });
+    await client.callTool({ name: "read_project_file", arguments: { fileId: FILE_ID } });
+    await client.callTool({
+        name: "read_project_file",
+        arguments: { fileId: FILE_ID, pageId: "p1", nodeId: "n1", depth: 2 },
+    });
     const calls = [];
     for (const code of codes) {
         calls.push(await runGeneratedCode(code));
@@ -167,7 +175,26 @@ test("each read tool calls its plugin helper with the expected parameters", asyn
         { method: "listBoards", params: { pageId: "p1" } },
         { method: "getPrototypeGraph", params: {} },
         { method: "generateCodeHints", params: { nodeId: "n1" } },
+        { method: "listProjectFiles", params: {} },
+        { method: "readProjectFile", params: { fileId: FILE_ID } },
+        { method: "readProjectFile", params: { fileId: FILE_ID, pageId: "p1", nodeId: "n1", depth: 2 } },
     ]);
+});
+
+test("read_project_file rejects a file id that is not a UUID without calling the plugin", async (t) => {
+    const codes = stubPlugin(t, () => ({}));
+    const result: any = await client.callTool({ name: "read_project_file", arguments: { fileId: "admin" } });
+    assert.equal(result.isError, true);
+    assert.deepEqual(codes, []);
+});
+
+test("read_project_file cuts a long answer and says how to read less", async (t) => {
+    const long = "x".repeat(ReadProjectFileTool.MAX_CHARS + 10);
+    stubPlugin(t, () => ({ name: long }));
+    const result = await client.callTool({ name: "read_project_file", arguments: { fileId: FILE_ID } });
+    const text = textOf(result);
+    assert.ok(text.length < ReadProjectFileTool.MAX_CHARS + 200);
+    assert.match(text, /read one page or one board/);
 });
 
 test("update_design_node passes whitelisted mutations to the plugin", async (t) => {

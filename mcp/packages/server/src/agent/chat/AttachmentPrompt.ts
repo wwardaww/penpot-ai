@@ -1,4 +1,10 @@
-import type { Attachment, FileAttachment, FolderAttachment, WorkflowToolsApi } from "@penpot/mcp-common";
+import type {
+    Attachment,
+    FileAttachment,
+    FolderAttachment,
+    PenpotFileAttachment,
+    WorkflowToolsApi,
+} from "@penpot/mcp-common";
 import { createLogger } from "../../logger";
 import type { RunnerDocument, RunnerImage, RunnerInput } from "../runner/ClaudeRunner";
 import { UploadStore } from "./UploadStore";
@@ -12,9 +18,17 @@ import { UploadStore } from "./UploadStore";
  * at {@link AttachmentPrompt.MAX_TEXT_CHARS} characters); every file is listed with the path the
  * daemon saved it at, so Claude can read it again later. Attached folders are not put inline:
  * Claude gets the folder's path and file list and reads the files it needs with its own tools.
+ * Attached Penpot files (other files of the project) come with the overview `read_project_file`
+ * gives, cut at {@link AttachmentPrompt.MAX_OVERVIEW_CHARS} characters, and a note that they are
+ * read-only.
  */
 export class AttachmentPrompt {
     private static readonly PROPERTIES_TOOL = "get_node_properties";
+    private static readonly READ_FILE_TOOL = "read_project_file";
+    /** Most characters of one attached Penpot file's overview put inline. */
+    public static readonly MAX_OVERVIEW_CHARS = 20_000;
+    /** Most Penpot files of one message whose overview is put inline. */
+    private static readonly MAX_OVERVIEWS = 3;
     private static readonly MAX_PROPERTIES_CHARS = 6000;
     /** Most layers of one message that get a property summary (the chat attaches the selection). */
     private static readonly MAX_PROPERTY_LOOKUPS = 5;
@@ -26,12 +40,14 @@ export class AttachmentPrompt {
     private readonly logger = createLogger("AttachmentPrompt");
 
     /**
-     * @param tools - Penpot tools of the client's tab, used for property summaries
+     * @param tools - Penpot tools of the client's tab, used for property summaries and file overviews
      * @param timeoutMs - time limit for one property lookup
+     * @param fileTimeoutMs - time limit for one file overview (the file may have to be downloaded)
      */
     constructor(
         private readonly tools: WorkflowToolsApi | null,
-        private readonly timeoutMs: number = 8000
+        private readonly timeoutMs: number = 8000,
+        private readonly fileTimeoutMs: number = 30_000
     ) {}
 
     /**
@@ -48,8 +64,11 @@ export class AttachmentPrompt {
         const documents: RunnerDocument[] = [];
         const lines: string[] = [];
         const contents: string[] = [];
-        const canLookUp = await this.hasPropertiesTool();
+        const available = await this.toolNames();
+        const canLookUp = available.includes(AttachmentPrompt.PROPERTIES_TOOL);
+        const canReadFiles = available.includes(AttachmentPrompt.READ_FILE_TOOL);
         let lookups = 0;
+        let overviews = 0;
         for (const attachment of attachments) {
             switch (attachment.kind) {
                 case "node": {
@@ -90,6 +109,21 @@ export class AttachmentPrompt {
                     lines.push(...AttachmentPrompt.folderLines(attachment));
                     break;
                 }
+                case "penpot-file": {
+                    lines.push(AttachmentPrompt.penpotFileLine(attachment));
+                    if (canReadFiles && overviews < AttachmentPrompt.MAX_OVERVIEWS) {
+                        overviews++;
+                        const overview = await this.overview(attachment.fileId);
+                        if (overview) {
+                            contents.push(
+                                `<penpot-file name=${JSON.stringify(attachment.name)} fileId=${JSON.stringify(attachment.fileId)}>\n` +
+                                    `${overview}\n</penpot-file>`
+                            );
+                            lines.push("  (its overview follows)");
+                        }
+                    }
+                    break;
+                }
             }
         }
         const sections = contents.length > 0 ? `\n\n${contents.join("\n\n")}` : "";
@@ -117,6 +151,15 @@ export class AttachmentPrompt {
             ...listed.map((file) => `  - ${file.path} (${file.size} bytes)`),
             ...(rest > 0 ? [`  - …and ${rest} more files (use Glob on the folder)`] : []),
         ];
+    }
+
+    /** Line describing an attached Penpot file: which one, how to read it, and that it is read-only. */
+    public static penpotFileLine(file: PenpotFileAttachment): string {
+        return (
+            `- Penpot file "${file.name}" (fileId ${file.fileId}), another file of this project, ` +
+            "attached for reference. It is read-only: read it with `read_project_file` (pass `pageId` " +
+            "and `nodeId` for the boards you need) and never try to change or open it."
+        );
     }
 
     private static addFile(
@@ -160,22 +203,42 @@ export class AttachmentPrompt {
         }
     }
 
-    private async hasPropertiesTool(): Promise<boolean> {
+    private async toolNames(): Promise<string[]> {
         if (!this.tools) {
-            return false;
+            return [];
         }
         try {
-            return (await this.withTimeout(this.tools.list())).includes(AttachmentPrompt.PROPERTIES_TOOL);
+            return await this.withTimeout(this.tools.list(), this.timeoutMs);
         } catch (error) {
             this.logger.debug("Tool list unavailable: %s", String(error));
-            return false;
+            return [];
+        }
+    }
+
+    private async overview(fileId: string): Promise<string | null> {
+        try {
+            const result = await this.withTimeout(
+                this.tools!.call(AttachmentPrompt.READ_FILE_TOOL, { fileId }),
+                this.fileTimeoutMs
+            );
+            if (result.isError || result.text.length === 0) {
+                this.logger.debug("Overview of %s failed: %s", fileId, result.text);
+                return null;
+            }
+            return result.text.length > AttachmentPrompt.MAX_OVERVIEW_CHARS
+                ? `${result.text.slice(0, AttachmentPrompt.MAX_OVERVIEW_CHARS)}\n…(truncated; read the pages you need with read_project_file)`
+                : result.text;
+        } catch (error) {
+            this.logger.debug("Overview of %s failed: %s", fileId, String(error));
+            return null;
         }
     }
 
     private async properties(nodeId: string): Promise<string | null> {
         try {
             const result = await this.withTimeout(
-                this.tools!.call(AttachmentPrompt.PROPERTIES_TOOL, { nodeId, depth: 1 })
+                this.tools!.call(AttachmentPrompt.PROPERTIES_TOOL, { nodeId, depth: 1 }),
+                this.timeoutMs
             );
             if (result.isError || result.text.length === 0) {
                 return null;
@@ -189,9 +252,9 @@ export class AttachmentPrompt {
         }
     }
 
-    private withTimeout<T>(promise: Promise<T>): Promise<T> {
+    private withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
         return new Promise<T>((resolve, reject) => {
-            const timer = setTimeout(() => reject(new Error("timeout")), this.timeoutMs);
+            const timer = setTimeout(() => reject(new Error("timeout")), timeoutMs);
             promise.then(
                 (value) => {
                     clearTimeout(timer);

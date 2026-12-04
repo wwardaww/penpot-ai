@@ -155,7 +155,19 @@ export const FOLDER_ATTACHMENT_LIMITS = {
     skipped: [".git", "node_modules", ".DS_Store", "Thumbs.db", "desktop.ini", "__MACOSX"],
 } as const;
 
-export type Attachment = NodeAttachment | CommentAttachment | ImageAttachment | FileAttachment | FolderAttachment;
+/**
+ * Another Penpot file of the project, attached for reference: Claude reads it with
+ * `read_project_file` and never changes it.
+ */
+export interface PenpotFileAttachment {
+    kind: "penpot-file";
+    fileId: string;
+    /** name of the file when the user attached it */
+    name: string;
+}
+
+export type Attachment =
+    NodeAttachment | CommentAttachment | ImageAttachment | FileAttachment | FolderAttachment | PenpotFileAttachment;
 
 // ---------------------------------------------------------------------------------------------
 // client -> daemon

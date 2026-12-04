@@ -8,8 +8,10 @@
   (:require
    [app.common.data :as d]
    [app.common.features :as cfeat]
+   [app.common.json :as json]
    [app.common.time :as ct]
    [app.common.uuid :as uuid]
+   [app.main.data.ai.file-outline :as outline]
    [app.main.data.dashboard :as dd]
    [app.main.data.event :as ev]
    [app.main.data.helpers :as dsh]
@@ -291,6 +293,35 @@
              #(->> (file-metadata file-id)
                    (rx/map (partial file-proxy plugin-id))))
     (js/Promise.reject (js/Error. "Expected a file UUID"))))
+
+(defn- read-file
+  "Read-only outline of a file for the Penforge AI, which is the only
+  plugin allowed to call it: the overview of the file without
+  `pageId`, else the layers of that page (from `nodeId` when given,
+  `depth` levels deep). It never changes the file."
+  [plugin-id file-id options]
+  (let [file-id (uuid/parse* file-id)
+        page-id (some-> (obj/get options "pageId") uuid/parse*)
+        node-id (some-> (obj/get options "nodeId") uuid/parse*)
+        depth   (obj/get options "depth")]
+    (cond
+      (not= plugin-id r/mcp-plugin-id)
+      (js/Promise.reject (js/Error. "Only the Penforge AI may read file contents"))
+
+      (nil? file-id)
+      (js/Promise.reject (js/Error. "Expected a file UUID"))
+
+      :else
+      (request plugin-id "content:read"
+               #(->> (outline/get-file @st/state file-id)
+                     (rx/map (fn [file]
+                               (if (some? page-id)
+                                 (or (outline/get-layers file page-id node-id depth)
+                                     (throw (js/Error. (if node-id
+                                                         "Page or layer not found in the file"
+                                                         "Page not found in the file"))))
+                                 (outline/get-overview file))))
+                     (rx/map json/->js))))))
 
 (defn team-proxy
   [plugin-id team]
@@ -576,6 +607,10 @@
 
     :getFile
     (fn [file-id] (get-file plugin-id file-id))
+
+    ;; Penforge: read-only file outline for the bundled MCP plugin only
+    :penforgeReadFile
+    (fn [file-id options] (read-file plugin-id file-id options))
 
     :listTeams
     (fn []

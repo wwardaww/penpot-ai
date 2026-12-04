@@ -6,6 +6,8 @@ import { GetNodePropertiesTool } from "./GetNodePropertiesTool";
 import { GetPrototypeGraphTool } from "./GetPrototypeGraphTool";
 import { OpenPublishTool } from "../../agent/publish/OpenPublishTool";
 import { ListBoardsTool } from "./ListBoardsTool";
+import { ListProjectFilesTool } from "./ListProjectFilesTool";
+import { ReadProjectFileTool } from "./ReadProjectFileTool";
 import { ListCanvasCommentsTool } from "./ListCanvasCommentsTool";
 import { PenforgeOverviewTool } from "./PenforgeOverviewTool";
 import { PenforgeSkillTool } from "./PenforgeSkillTool";
@@ -52,6 +54,9 @@ export class PenforgeTools {
             new ResolveCanvasCommentTool(mcpServer),
             new ListBoardsTool(mcpServer),
             new GetPrototypeGraphTool(mcpServer),
+            // reads other files of the project, never changes them
+            new ListProjectFilesTool(mcpServer),
+            new ReadProjectFileTool(mcpServer),
             new GenerateCodeHintsTool(mcpServer),
             // W20: lets the AI chat open the Share panel
             new OpenPublishTool(mcpServer),

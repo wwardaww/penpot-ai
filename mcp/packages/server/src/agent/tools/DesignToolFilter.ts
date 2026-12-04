@@ -15,6 +15,8 @@ export class DesignToolFilter implements WorkflowToolFilter {
     public static readonly READ_ONLY_PENPOT = [
         "get_node_properties",
         "list_boards",
+        "list_project_files",
+        "read_project_file",
         "get_prototype_graph",
         "generate_code_hints",
         "capture_node_screenshot",

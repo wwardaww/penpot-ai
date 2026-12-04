@@ -14,8 +14,8 @@
   - `:entries` the timeline; each entry has `:kind`:
     `:user` `:assistant` `:tool` `:error` `:permission` `:question`
     `:workflow`, and an `:id`
-  - `:attachments` pending attachments of the next message (nodes, and
-    files with a local `:id`)
+  - `:attachments` pending attachments of the next message (nodes,
+    files with a local `:id`, and other Penpot files of the project)
   - `:runs` workflow runs started from this tab, by run id
   - `:pending-runs` `workflow.run` requests waiting for `workflow.started`,
     by rid
@@ -45,6 +45,7 @@
    [app.main.data.workspace.layout :as dwl]
    [app.util.storage :as storage]
    [beicon.v2.core :as rx]
+   [cuerdas.core :as str]
    [potok.v2.core :as ptk]))
 
 (def empty-chat
@@ -86,12 +87,13 @@
   (= (:conversation-id chat) (:conversation-id msg)))
 
 (defn attachment-key
-  "Key of an attachment in a list: node id, local file id, thread id or
-  stored file path."
+  "Key of an attachment in a list: node id, local file id, thread id,
+  Penpot file id or stored file path."
   [attachment]
   (or (:node-id attachment)
       (:id attachment)
       (:thread-id attachment)
+      (:file-id attachment)
       (:path attachment)
       (:name attachment)))
 
@@ -407,6 +409,26 @@
                            [(conj result attachment) (cond-> ids node-id (conj node-id))])))
                      [(vec current) (into #{} (comp (filter node-attachment?) (map :node-id)) current)]
                      attachments)))))
+
+(defn other-project-files
+  "The files of a project the chat can attach: every one but the open
+  file, by name."
+  [files open-file-id]
+  (->> files
+       (remove #(or (= open-file-id (:id %)) (:deleted-at %)))
+       (sort-by (comp str/lower :name))
+       (mapv #(select-keys % [:id :name]))))
+
+(defn add-project-file-attachment
+  "Add another Penpot file of the project to the pending list, unless it
+  is there already."
+  [chat file-id name]
+  (let [attachment (proto/penpot-file-attachment file-id name)]
+    (if (some #(and (= "penpot-file" (:kind %))
+                    (= (:file-id attachment) (:file-id %)))
+              (:attachments chat))
+      chat
+      (update chat :attachments (fnil conj []) attachment))))
 
 ;; --- Working state (W25)
 
@@ -951,6 +973,17 @@
       (update-in state [:penforge :chat]
                  (fnil add-attachments empty-chat)
                  (map #(assoc % :id (str (uuid/next))) files)))))
+
+(defn add-project-file
+  "Attach another Penpot file of the project to the next message, so the
+  AI reads it (read-only)."
+  [file-id name]
+  (ptk/reify ::add-project-file
+    ptk/UpdateEvent
+    (update [_ state]
+      (update-in state [:penforge :chat]
+                 (fnil add-project-file-attachment empty-chat)
+                 file-id name))))
 
 (defn dismiss-selection
   "Leave the current canvas selection out of the next message. With nil,

@@ -26,6 +26,7 @@
    [frontend-tests.data.ai-design-system-extract-test]
    [frontend-tests.data.ai-design-system-test]
    [frontend-tests.data.ai-detached-test]
+   [frontend-tests.data.ai-file-outline-test]
    [frontend-tests.data.ai-generate-test]
    [frontend-tests.data.ai-linked-test]
    [frontend-tests.data.ai-preview-test]
@@ -313,6 +314,7 @@
    'frontend-tests.data.ai-checkpoints-test
    'frontend-tests.data.ai-cleanup-test
    'frontend-tests.data.ai-comments-test
+   'frontend-tests.data.ai-file-outline-test
    'frontend-tests.data.ai-generate-test
    'frontend-tests.data.ai-preview-test
    'frontend-tests.data.ai-detached-test

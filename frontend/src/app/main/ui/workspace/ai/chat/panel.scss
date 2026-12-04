@@ -476,6 +476,13 @@
   white-space: nowrap;
 }
 
+.attach-menu-note {
+  @include t.use-typography("body-small");
+
+  padding: var(--sp-s) var(--sp-m);
+  color: var(--color-foreground-secondary);
+}
+
 .attach-menu-icon {
   flex-shrink: 0;
   color: var(--color-foreground-secondary);
