@@ -438,7 +438,6 @@ pub(crate) struct RenderState {
     // Frames contained in groups must reset this nested_fills stack pushing a new empty vector.
     pub nested_fills: Vec<Vec<Fill>>,
     pub nested_blurs: Vec<Option<Blur>>, // FIXME: why is this an option?
-    pub nested_shadows: Vec<Vec<Shadow>>,
     /// How far past the current tile shapes can paint into it, in document
     /// units: the walker culls against the tile grown by the last entry. Each
     /// walked frame or group adds its [`Shape::children_reach`]. In a tile
@@ -671,7 +670,6 @@ impl RenderState {
             pending_tiles: PendingTiles::new(),
             nested_fills: vec![],
             nested_blurs: vec![],
-            nested_shadows: vec![],
             group_reach: vec![],
             show_grid: None,
             focus_mode: FocusMode::new(),
@@ -1366,36 +1364,6 @@ impl RenderState {
         self.shape_visible_in_include_filter(shape_id, tree)
     }
 
-    fn get_inherited_drop_shadows(&self) -> Option<Vec<skia_safe::Paint>> {
-        let scale = self.get_scale();
-        let drop_shadows: Vec<&Shadow> = self
-            .nested_shadows
-            .iter()
-            .flat_map(|shadows| shadows.iter())
-            .filter(|shadow| {
-                !shadow.hidden()
-                    && shadow.style() == crate::shapes::ShadowStyle::Drop
-                    && shadow.is_perceptible_at_scale(scale)
-            })
-            .collect();
-
-        if drop_shadows.is_empty() {
-            return None;
-        }
-
-        Some(
-            drop_shadows
-                .into_iter()
-                .map(|shadow| {
-                    let mut paint = skia_safe::Paint::default();
-                    let filter = shadow.get_drop_shadow_filter();
-                    paint.set_image_filter(filter);
-                    paint
-                })
-                .collect(),
-        )
-    }
-
     /// Apply frame clip stack in document space on the given surface bitmask.
     /// Caller must already have those surfaces in doc transform (Fills-style
     /// scale + tile translation, or Current after the same). Hard (non-AA)
@@ -1582,15 +1550,22 @@ impl RenderState {
             }
 
             if let Type::Text(stored_text_content) = &shape.shape_type {
-                self.tile_atlas_flushed = true;
+                // Glyph uploads need a GPU sync before the tile snapshot. The
+                // letter stand-in does not upload glyphs, so it must not.
+                let overview = text::paint_overview_block(self, shape, target_surface);
+                if !overview {
+                    self.tile_atlas_flushed = true;
+                }
 
-                if !text::try_paint_from_layout_cache(
-                    Some(self),
-                    None,
-                    shape,
-                    Some(target_surface),
-                    text_layout_cache_rotation_only,
-                )? {
+                if !overview
+                    && !text::try_paint_from_layout_cache(
+                        Some(self),
+                        None,
+                        shape,
+                        Some(target_surface),
+                        text_layout_cache_rotation_only,
+                    )?
+                {
                     let rebound_text_content =
                         stored_text_content.paint_content_for_selrect(shape.selrect());
                     let text_content = rebound_text_content.as_ref();
@@ -1739,8 +1714,6 @@ impl RenderState {
             }
 
             Type::Text(stored_text_content) => {
-                self.tile_atlas_flushed = true;
-
                 self.surfaces.apply_mut(surface_ids, |s| {
                     s.canvas().concat(&matrix);
                 });
@@ -1755,14 +1728,21 @@ impl RenderState {
                                 .drop_shadows_visible()
                                 .any(|s| s.is_perceptible_at_scale(self.get_scale()))
                             && shape.inner_shadow_paints().is_empty()));
-                if !(can_use_layout_cache
-                    && text::try_paint_from_layout_cache(
-                        Some(self),
-                        None,
-                        &shape,
-                        Some(fills_surface_id),
-                        text_layout_cache_rotation_only,
-                    )?)
+                let overview = parent_shadows.is_none()
+                    && text::paint_overview_block(self, &shape, fills_surface_id);
+                if !overview {
+                    // Glyph uploads need a GPU sync before the tile snapshot.
+                    self.tile_atlas_flushed = true;
+                }
+                if !overview
+                    && !(can_use_layout_cache
+                        && text::try_paint_from_layout_cache(
+                            Some(self),
+                            None,
+                            &shape,
+                            Some(fills_surface_id),
+                            text_layout_cache_rotation_only,
+                        )?)
                 {
                     let rebound_text_content =
                         stored_text_content.paint_content_for_selrect(shape.selrect());
@@ -1863,7 +1843,7 @@ impl RenderState {
                         }
                     } else {
                         let shape_scale = self.get_scale();
-                        let mut drop_shadows = if skip_drop_shadows {
+                        let drop_shadows = if skip_drop_shadows {
                             Vec::new()
                         } else {
                             shape
@@ -1876,12 +1856,6 @@ impl RenderState {
                                 })
                                 .collect()
                         };
-
-                        if !skip_drop_shadows {
-                            if let Some(inherited_shadows) = self.get_inherited_drop_shadows() {
-                                drop_shadows.extend(inherited_shadows);
-                            }
-                        }
 
                         let inner_shadows = shape.inner_shadow_paints();
                         let blur_filter = shape.image_filter(1.);
@@ -2499,7 +2473,6 @@ impl RenderState {
         // being incorrectly applied to new frames
         self.nested_fills.clear();
         self.nested_blurs.clear();
-        self.nested_shadows.clear();
         self.group_reach.clear();
 
         // reorder by distance to the center.
@@ -2796,7 +2769,6 @@ impl RenderState {
         let saved_pending_nodes = std::mem::take(&mut self.pending_nodes);
         let saved_nested_fills = std::mem::take(&mut self.nested_fills);
         let saved_nested_blurs = std::mem::take(&mut self.nested_blurs);
-        let saved_nested_shadows = std::mem::take(&mut self.nested_shadows);
         let saved_group_reach = std::mem::take(&mut self.group_reach);
         let saved_ignore_nested_blurs = self.ignore_nested_blurs;
         let saved_preview_mode = self.preview_mode;
@@ -2869,7 +2841,6 @@ impl RenderState {
         self.pending_nodes = saved_pending_nodes;
         self.nested_fills = saved_nested_fills;
         self.nested_blurs = saved_nested_blurs;
-        self.nested_shadows = saved_nested_shadows;
         self.group_reach = saved_group_reach;
         self.ignore_nested_blurs = saved_ignore_nested_blurs;
         self.preview_mode = saved_preview_mode;
@@ -3019,14 +2990,6 @@ impl RenderState {
             let fills = &element.fills;
             self.nested_fills.push(fills.to_vec());
 
-            // A masked group's own shadows are applied to the masked result by
-            // the layer filter below, so descendants must not inherit them.
-            if group.masked {
-                self.nested_shadows.push(Vec::new());
-            } else {
-                self.nested_shadows.push(element.shadows.to_vec());
-            }
-
             if group.masked {
                 // A masked group's blur and shadows are applied as a single
                 // image filter over the whole masked result.
@@ -3156,7 +3119,6 @@ impl RenderState {
                 Type::Frame(_) | Type::Group(_) => {
                     self.nested_fills.pop();
                     self.nested_blurs.pop();
-                    self.nested_shadows.pop();
                     // A masked group pops it after the mask pass instead.
                     if !element.is_masked_group() {
                         self.group_reach.pop();
@@ -3581,11 +3543,15 @@ impl RenderState {
         let world_offset = (mapped.x, mapped.y);
 
         // The opacity of fills and strokes shouldn't affect the shadow,
-        // so we paint everything black with the same opacity.
+        // so we paint everything black with the same opacity. Image fills stay
+        // so their alpha shapes the shadow; `shadow_mask_paint` tints them.
         let plain_shape_mut = plain_shape.to_mut();
-        plain_shape_mut.clear_fills();
-        if shape.has_fills() {
-            plain_shape_mut.add_fill(Fill::Solid(SolidColor(skia::Color::BLACK)));
+        let image_silhouette = shape.has_only_image_fills();
+        if image_silhouette {
+            let image_fills = shape.fills().map(Fill::with_full_opacity).collect();
+            plain_shape_mut.set_fills(image_fills);
+        } else if shape.has_fills() {
+            plain_shape_mut.set_fills(vec![Fill::Solid(SolidColor(skia::Color::BLACK))]);
         }
 
         // Reuse existing strokes and only override their fill color.
@@ -3602,7 +3568,13 @@ impl RenderState {
         // (which defers strokes to render_shape_exit for clipped frames).
         plain_shape_mut.clip_content = false;
 
-        let spread_outset = if shadow.spread > 0.0 && shape.spreads_through_strokes() {
+        // Image spread dilates the mask, which on a tile only sees its margin.
+        let image_spread = image_silhouette && shadow.spread > 0.0;
+        let dilate_fits_tile =
+            !image_spread || shadow.spread * scale <= self.surfaces.margins().width as f32;
+        let spread_outset = if image_spread {
+            None
+        } else if shadow.spread > 0.0 && shape.spreads_through_strokes() {
             plain_shape_mut.apply_shadow_spread(shadow.spread);
             None
         } else {
@@ -3622,10 +3594,25 @@ impl RenderState {
             return Ok(());
         }
 
+        let shadow_paint = shadows::shadow_mask_paint(
+            radius_to_sigma(shadow.blur),
+            image_silhouette,
+            shadow.spread,
+        );
+        let layer_rec = skia::canvas::SaveLayerRec::default().paint(&shadow_paint);
+
         // blur=0 at high zoom: draw directly on DropShadows with geometric spread (no filter).
-        if scale > 1.0 && shadow.blur <= 0.0 {
+        if scale > 1.0 && shadow.blur <= 0.0 && dilate_fits_tile {
             let drop_canvas = self.surfaces.canvas(SurfaceId::DropShadows);
-            drop_canvas.save();
+            if image_silhouette {
+                drop_canvas.save_layer(
+                    &skia::canvas::SaveLayerRec::default()
+                        .bounds(&bounds)
+                        .paint(&shadow_paint),
+                );
+            } else {
+                drop_canvas.save();
+            }
             //drop_canvas.scale((scale, scale));
             //drop_canvas.translate(translation);
 
@@ -3650,24 +3637,8 @@ impl RenderState {
             return Ok(());
         }
 
-        // Create filter with blur only (no offset, no spread - handled geometrically)
-        let blur_only_filter = if transformed_shadow.blur > 0.0 {
-            let sigma = radius_to_sigma(transformed_shadow.blur);
-            Some(skia::image_filters::blur((sigma, sigma), None, None, None))
-        } else {
-            None
-        };
-
-        let mut shadow_paint = skia::Paint::default();
-        if let Some(blur_filter) = blur_only_filter {
-            shadow_paint.set_image_filter(blur_filter);
-        }
-        shadow_paint.set_blend_mode(skia::BlendMode::SrcOver);
-
-        let layer_rec = skia::canvas::SaveLayerRec::default().paint(&shadow_paint);
-
         // Low zoom path: use blur filter but apply offset and spread geometrically
-        if use_low_zoom_path {
+        if use_low_zoom_path && dilate_fits_tile {
             let drop_canvas = self.surfaces.canvas(SurfaceId::DropShadows);
             drop_canvas.save_layer(&layer_rec);
             //drop_canvas.scale((scale, scale));

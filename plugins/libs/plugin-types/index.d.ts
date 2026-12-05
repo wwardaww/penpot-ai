@@ -3690,7 +3690,9 @@ export interface Page extends PluginData {
   getShapeById(id: string): Shape | null;
 
   /**
-   * Finds all shapes on the page.
+   * Finds all shapes on the page, the page root (`page.root`) included.
+   * The root cannot be removed, so skip it before calling `remove()` on the
+   * results.
    * Optionally it gets a criteria object to search for specific criteria
    * @param criteria
    * @example
@@ -4637,6 +4639,9 @@ export interface ShapeBase extends PluginData {
 
   /**
    * Removes the shape from its parent.
+   * The root shape of a page (`page.root`) cannot be removed: the call raises a
+   * validation error. To clear a page, remove the children of its root:
+   * `page.root.children.forEach((shape) => shape.remove())`.
    */
   remove(): void;
 

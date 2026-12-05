@@ -59,7 +59,7 @@
 
 (mf/defc sidebar-project*
   {::mf/private true}
-  [{:keys [item is-selected can-edit]}]
+  [{:keys [item is-selected can-edit can-delete]}]
   (let [dstate           (mf/deref refs/dashboard-local)
         selected-files   (:selected-files dstate)
         selected-project (:selected-project dstate)
@@ -143,7 +143,7 @@
                (st/emit! (dd/move-files (with-meta data mdata)))))))]
 
     [:> context-menu* {:aria-label (tr "dashboard.options")
-                       :is-disabled (not can-edit)
+                       :is-disabled (not (or can-edit can-delete))
                        :trigger
                        (mf/html
                         [:li {:tab-index "0"
@@ -162,7 +162,10 @@
                            [:& inline-edition {:content (:name item)
                                                :on-end on-edit}]
                            [:span {:class (stl/css :element-title)} (:name item)])])}
-     [:> project-menu-items* {:project item :on-edit on-edit-open}]]))
+     [:> project-menu-items* {:project item
+                              :can-edit can-edit
+                              :can-delete can-delete
+                              :on-edit on-edit-open}]]))
 
 (mf/defc sidebar-search*
   {::mf/private true}
@@ -391,7 +394,8 @@
                :id (:id item)
                :team-id (:id team)
                :is-selected (= (:id item) (:id project))
-               :can-edit (-> team :permissions :can-edit)}])]
+               :can-edit (-> team :permissions :can-edit)
+               :can-delete (dtm/can-delete-content? (:permissions team))}])]
           [:div {:class (stl/css :sidebar-empty-placeholder)}
            [:> icon* {:icon-id i/pin
                       :size "s"

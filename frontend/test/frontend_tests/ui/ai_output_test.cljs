@@ -18,6 +18,7 @@
    [app.main.data.ai.client :as client]
    [app.main.data.ai.design-system :as design-system]
    [app.main.data.ai.protocol :as proto]
+   [app.main.store :as st]
    [app.main.ui.dashboard.penforge.change-folder :as change-folder]
    [app.main.ui.workspace.ai.build.events :as build]
    [app.main.ui.workspace.ai.build.instruct :as instruct]
@@ -426,22 +427,27 @@
   (render instruct-dialog/instruct-view* #js {:instruct state}))
 
 (t/deftest ^:async the-instruct-dialog-renders-its-stages
-  (let [planning (await (render-instruct {:stage :planning}))
-        confirm  (await (render-instruct {:stage :confirm :plan plan-payload}))
-        running  (await (render-instruct {:stage :running :progress {:step "write"}}))
-        done     (await (render-instruct {:stage :done :result run-payload}))
-        offline  (await (render-instruct {:stage :error :error "not-connected"}))
-        failed   (await (render-instruct {:stage :error :failure-code "no-screens"}))
-        shows?   (fn [{:keys [markup]} & texts]
-                   (every? #(str/includes? markup %) texts))]
-    (t/is (every? (comp empty? :errors) [planning confirm running done offline failed]))
-    (t/is (shows? planning "penforge.instruct.planning"))
-    (t/is (shows? confirm "penforge.instruct.intro" "penforge.instruct.screens" "penforge.instruct.confirm"))
-    (t/is (shows? running "penforge.instruct.running" "penforge.instruct.step.write"))
-    (t/is (shows? done "penforge.instruct.done.summary" "F:/apps/shop/PenforgeUI"
-                  "penforge.instruct.done.missing" "penforge.instruct.done.kept"))
-    (t/is (shows? offline "penforge.build.error.not-connected" "penforge.build.error.open-ai"))
-    (t/is (shows? failed "penforge.instruct.error.no-screens" "penforge.build.error.retry"))))
+  ;; The folder line asks for the output folder through the store; a store of
+  ;; its own keeps the test independent of what earlier tests left in st/state.
+  (let [store (ptk/store {:state {}})]
+    (await
+     (mock/with-mocks* {st/state store}
+       (let [planning (await (render-instruct {:stage :planning}))
+             confirm  (await (render-instruct {:stage :confirm :plan plan-payload}))
+             running  (await (render-instruct {:stage :running :progress {:step "write"}}))
+             done     (await (render-instruct {:stage :done :result run-payload}))
+             offline  (await (render-instruct {:stage :error :error "not-connected"}))
+             failed   (await (render-instruct {:stage :error :failure-code "no-screens"}))
+             shows?   (fn [{:keys [markup]} & texts]
+                        (every? #(str/includes? markup %) texts))]
+         (t/is (every? (comp empty? :errors) [planning confirm running done offline failed]))
+         (t/is (shows? planning "penforge.instruct.planning"))
+         (t/is (shows? confirm "penforge.instruct.intro" "penforge.instruct.screens" "penforge.instruct.confirm"))
+         (t/is (shows? running "penforge.instruct.running" "penforge.instruct.step.write"))
+         (t/is (shows? done "penforge.instruct.done.summary" "F:/apps/shop/PenforgeUI"
+                       "penforge.instruct.done.missing" "penforge.instruct.done.kept"))
+         (t/is (shows? offline "penforge.build.error.not-connected" "penforge.build.error.open-ai"))
+         (t/is (shows? failed "penforge.instruct.error.no-screens" "penforge.build.error.retry")))))))
 
 (t/deftest ^:async the-split-button-has-a-menu-toggle
   (let [item {:action {:id :ai/build} :enabled false :label "Up to date"}
