@@ -15234,3 +15234,63 @@ msgstr "The command took too long. Run it in a terminal to see why."
 #: src/app/main/ui/settings/ai.cljs
 msgid "penforge.settings.command.not-claude"
 msgstr "The command ran, but it did not answer like Claude Code."
+
+#: src/app/main/ui/settings/ai.cljs
+msgid "penforge.settings.engine.title"
+msgstr "AI engine"
+
+#: src/app/main/ui/settings/ai.cljs
+msgid "penforge.settings.engine.claude"
+msgstr "Claude Code"
+
+#: src/app/main/ui/settings/ai.cljs
+msgid "penforge.settings.engine.agy"
+msgstr "Antigravity"
+
+#: src/app/main/ui/settings/ai.cljs
+msgid "penforge.settings.engine.hint"
+msgstr "The program that runs the AI on this computer. The next message uses it."
+
+#: src/app/main/ui/settings/ai.cljs
+msgid "penforge.settings.agy.title"
+msgstr "Antigravity"
+
+#: src/app/main/ui/settings/ai.cljs
+msgid "penforge.settings.agy.command-label"
+msgstr "Command that starts Antigravity (agy)"
+
+#: src/app/main/ui/settings/ai.cljs
+msgid "penforge.settings.agy.command-hint"
+msgstr "A command name or the full path of the program. No arguments."
+
+#: src/app/main/ui/settings/ai.cljs
+msgid "penforge.settings.agy.model-label"
+msgstr "Model"
+
+#: src/app/main/ui/settings/ai.cljs
+msgid "penforge.settings.agy.model-default"
+msgstr "Antigravity's default"
+
+#: src/app/main/ui/settings/ai.cljs
+msgid "penforge.settings.agy.model-hint"
+msgstr "Check lists the models of your account. Quick tasks use a lighter level of the same model."
+
+#: src/app/main/ui/settings/ai.cljs
+msgid "penforge.settings.agy.model-invalid"
+msgstr "Pick a model from the list."
+
+#: src/app/main/ui/settings/ai.cljs
+msgid "penforge.settings.agy.check"
+msgstr "Check"
+
+#: src/app/main/ui/settings/ai.cljs
+msgid "penforge.settings.agy.works"
+msgstr "Antigravity %s works. It offers %s models."
+
+#: src/app/main/ui/settings/ai.cljs
+msgid "penforge.settings.agy.not-agy"
+msgstr "The command ran, but it did not answer like Antigravity."
+
+#: src/app/main/ui/settings/ai.cljs
+msgid "penforge.settings.agy.limits"
+msgstr "Antigravity approves some actions itself, such as edits inside the project and commands your own agy rules allow. Penforge asks you about the rest."

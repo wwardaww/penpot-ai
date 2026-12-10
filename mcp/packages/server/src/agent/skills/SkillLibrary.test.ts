@@ -262,6 +262,27 @@ test("every listed part has its own id and can be read", () => {
     }
 });
 
+test("the guided rules hold every guided part in full, under a heading that names it", () => {
+    const rules = library.guidedRules();
+    assert.ok(rules.startsWith("# Design rules in full"));
+    for (const { skill, part } of SkillLibrary.GUIDED_PARTS) {
+        assert.ok(rules.includes(`\n## ${skill}: ${part}\n`), `${skill}: ${part}`);
+        // the part's own text, with its headings one level down
+        const body = library
+            .text(skill, part)
+            .replace(/^(#{1,5}) /gm, "#$1 ")
+            .trim();
+        assert.ok(rules.includes(body), `${skill}: ${part} in full`);
+    }
+    assert.ok(rules.includes("The section template"), "the part that names the section template is in");
+    assert.ok(!/^# (?!Design rules in full)/m.test(rules), "only the title stays at level 1");
+});
+
+test("the guided rules stay below 15k tokens", () => {
+    // about 4 characters per token
+    assert.ok(library.guidedRules().length < 60_000, `${library.guidedRules().length} characters`);
+});
+
 test("penforge_skill refuses paths and unknown names", async () => {
     const tool = new PenforgeSkillTool({} as never, library);
     for (const section of [

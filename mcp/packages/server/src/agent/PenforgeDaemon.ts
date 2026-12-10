@@ -8,6 +8,7 @@ import { LinkService } from "./linked/LinkService";
 import { ChatService } from "./chat/ChatService";
 import { ClaudeCommands } from "./claude/ClaudeCommands";
 import { ClaudeSource } from "./claude/ClaudeSource";
+import { AgySource } from "./agy/AgySource";
 import { TurnRunner } from "./chat/TurnRunner";
 import { DevServerManager } from "./process/DevServerManager";
 import { PreviewService } from "./process/PreviewService";
@@ -86,20 +87,27 @@ export class PenforgeDaemon {
         // server mode keeps no settings of its own: it has no `claude` login, and many users
         const isLocal = this.hosting === null && config.mode === "local";
         const settings = isLocal ? new UserSettings(join(config.home, "settings.json")) : null;
-        const claude = settings
-            ? new ClaudeSource(
-                  parts.claudeCommands ?? new ClaudeCommands({ configuredPath: config.claudePath }),
-                  () => settings.current.claudeCommand
-              )
+        const commands = settings
+            ? (parts.claudeCommands ?? new ClaudeCommands({ configuredPath: config.claudePath }))
             : undefined;
-        this.runner = parts.runner ?? createRunner(config, this.hosting?.turns(), claude);
+        const claude =
+            settings && commands ? new ClaudeSource(commands, () => settings.current.claudeCommand) : undefined;
+        const agy = settings && commands ? new AgySource(commands, () => settings.current) : undefined;
+        const engines = settings && claude && agy ? { claude, agy, setting: settings } : undefined;
+        this.runner = parts.runner ?? createRunner(config, this.hosting?.turns(), engines);
         this.registry = parts.registry ?? WorkflowRegistry.withShippedWorkflows();
         this.tools = parts.tools === undefined ? new McpToolsClient(config.mcpUrl) : parts.tools;
         const prompts = parts.prompts ?? PromptRegistry.locate();
         // the `api-key` runner does not use the Claude command
         const guide =
-            claude && config.runner !== "api-key"
-                ? new ModelGuide(prompts.modelGuide(), () => !claude.isClaude)
+            engines && config.runner !== "api-key"
+                ? new ModelGuide(
+                      prompts.modelGuide(),
+                      () =>
+                          engines.setting.current.engine === "agy" ? !engines.agy.isClaude : !engines.claude.isClaude,
+                      // the rules fill about 11k tokens: only agy's models have room for them
+                      () => (engines.setting.current.engine === "agy" ? prompts.guidedRules() : "")
+                  )
                 : undefined;
         const turns = new TurnRunner(this.runner, prompts, this.hosting === null, guide);
         this.chat = new ChatService(turns);
@@ -150,7 +158,9 @@ export class PenforgeDaemon {
                     workspaces,
                     this.hosting ? "Output folders are available in the desktop app or local daemon only" : null
                 ),
-                settings: new SettingsService(settings && claude ? { settings, claude } : null),
+                settings: new SettingsService(
+                    engines ? { settings: engines.setting, claude: engines.claude, agy: engines.agy } : null
+                ),
             },
             () => ({
                 service: "penforge-agent",

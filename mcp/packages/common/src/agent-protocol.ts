@@ -1255,6 +1255,12 @@ export interface ProjectOutputMessage {
  */
 export type PermissionMode = "manual" | "auto";
 
+/**
+ * Program that runs the AI turns of the local daemon: Claude Code (`claude`) or the Google
+ * Antigravity CLI (`agy`), driven over the Agent Client Protocol.
+ */
+export type AiEngine = "claude" | "agy";
+
 /** Request for the settings; the reply is `settings`. Needs no `context.set`. */
 export interface SettingsGetMessage {
     type: "settings.get";
@@ -1268,12 +1274,17 @@ export interface SettingsGetMessage {
  * `claudeCommand` names a program this computer runs: only the local daemon accepts it, from a
  * client on the same computer (`forbidden` otherwise), and only as a bare name or an absolute path
  * (`bad-request` with reason `claude-command` otherwise). A change holds from the next turn on.
+ * `engine`, `agyCommand` and `agyModel` follow the same rules (reasons `agy-command` and
+ * `agy-model`); an empty `agyModel` leaves the model to `agy`.
  */
 export interface SettingsSetMessage {
     type: "settings.set";
     rid: string;
     claudeCommand?: string;
     permissionMode?: PermissionMode;
+    engine?: AiEngine;
+    agyCommand?: string;
+    agyModel?: string;
 }
 
 /** Asks whether a Claude command works, without saving it; the reply is `settings.tested`. */
@@ -1283,7 +1294,18 @@ export interface SettingsTestMessage {
     claudeCommand: string;
 }
 
-export type SettingsClientMessage = SettingsGetMessage | SettingsSetMessage | SettingsTestMessage;
+/**
+ * Asks whether an `agy` command works and which models it offers, without saving it; the reply is
+ * `settings.agy.checked`. Same rules as `claudeCommand` (reason `agy-command`).
+ */
+export interface SettingsAgyCheckMessage {
+    type: "settings.agy.check";
+    rid: string;
+    agyCommand: string;
+}
+
+export type SettingsClientMessage =
+    SettingsGetMessage | SettingsSetMessage | SettingsTestMessage | SettingsAgyCheckMessage;
 
 /** Settings of this daemon (or, in server mode, of this connection). */
 export interface SettingsMessage {
@@ -1295,6 +1317,12 @@ export interface SettingsMessage {
     permissionMode: PermissionMode;
     /** command that starts Claude; absent where it may not be read (server mode, remote clients) */
     claudeCommand?: string;
+    /** program that runs the turns; absent where `claudeCommand` is */
+    engine?: AiEngine;
+    /** command that starts the Antigravity CLI; absent where `claudeCommand` is */
+    agyCommand?: string;
+    /** model `agy` runs (an id of `agy models`), empty for its own default; absent where `claudeCommand` is */
+    agyModel?: string;
 }
 
 /**
@@ -1323,4 +1351,30 @@ export interface SettingsTestedMessage {
     problem?: ClaudeCommandProblem;
 }
 
-export type SettingsDaemonMessage = SettingsMessage | SettingsTestedMessage;
+/** Model `agy models` lists. */
+export interface AgyModelOption {
+    /** model id, as `agyModel` takes it */
+    id: string;
+    /** name shown to the user */
+    label: string;
+}
+
+/** Why an `agy` command does not work: no such program, it took too long, or it failed. */
+export type AgyCommandProblem = "not-found" | "timeout" | "failed";
+
+/** Result of `settings.agy.check`. Never holds what the command printed besides its version and models. */
+export interface SettingsAgyCheckedMessage {
+    type: "settings.agy.checked";
+    rid: string;
+    agyCommand: string;
+    found: boolean;
+    /** file of the program */
+    path?: string;
+    /** version number `agy --version` reports */
+    version?: string;
+    /** models the account may use, in the order `agy models` lists them */
+    models?: AgyModelOption[];
+    problem?: AgyCommandProblem;
+}
+
+export type SettingsDaemonMessage = SettingsMessage | SettingsTestedMessage | SettingsAgyCheckedMessage;

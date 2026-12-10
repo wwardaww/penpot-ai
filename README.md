@@ -276,7 +276,8 @@ start.
   Checkpoints, History.
 - **Comments**: each thread has a **Fix with AI** button.
 - **Dashboard → Apps**: start or stop apps you have built.
-- **Settings → AI**: the Claude command and the permission mode.
+- **Settings → AI**: the AI engine (Claude Code or Google Antigravity `agy`), its command and
+  model, and the permission mode.
 
 ## Development
 

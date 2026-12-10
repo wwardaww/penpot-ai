@@ -5,8 +5,9 @@
 ;; Copyright (c) KALEIDOS SUBSIDIARY SL
 
 (ns app.main.data.ai.settings
-  "AI settings the Penforge daemon keeps: the command that starts Claude
-  and the permission mode.
+  "AI settings the Penforge daemon keeps: the engine that runs the turns
+  (Claude Code or the Antigravity CLI `agy`), the commands that start them,
+  the model of `agy` and the permission mode.
 
   In the `:auto` mode the daemon answers permission requests and workflow
   questions itself; the answers are recorded in the chat timeline, where
@@ -14,10 +15,13 @@
 
   State lives under `[:penforge :settings]`:
   `{:scope :machine|:session, :permission-mode :manual|:auto,
-  :claude-command (nil where it cannot be read),
+  :claude-command, :engine :claude|:agy, :agy-command, :agy-model
+  (each nil where it cannot be read; an empty model leaves it to `agy`),
   :save {:status :pending|:saved|:failed, :rid, :error},
   :test {:status :pending|:done|:failed, :rid, :claude-command, :found,
-  :kind, :path, :version, :problem, :error}}`, nil until the daemon
+  :kind, :path, :version, :problem, :error},
+  :agy-check {:status :pending|:done|:failed, :rid, :agy-command, :found,
+  :path, :version, :models, :problem, :error}}`, nil until the daemon
   answered. Errors are `{:code :reason}` as the daemon sends them, or
   `{:code \"not-connected\"}`."
   (:require
@@ -31,6 +35,9 @@
 
 (def permission-modes
   [:manual :auto])
+
+(def engines
+  [:claude :agy])
 
 (def ref:settings
   (l/derived #(get-in % [:penforge :settings]) st/state))
@@ -49,12 +56,15 @@
   (and (some? rid) (= rid (get-in state (state-path request :rid)))))
 
 (defn- apply-settings
-  [state {:keys [rid scope permission-mode claude-command]}]
+  [state {:keys [rid scope permission-mode claude-command engine agy-command agy-model]}]
   (-> state
       (update-in (state-path) merge
                  {:scope (keyword scope)
                   :permission-mode (keyword permission-mode)
-                  :claude-command claude-command})
+                  :claude-command claude-command
+                  :engine (some-> engine keyword)
+                  :agy-command agy-command
+                  :agy-model agy-model})
       (cond-> (reply? state :save rid)
         (assoc-in (state-path :save) {:status :saved}))))
 
@@ -66,9 +76,17 @@
                   (assoc :status :done)))
     state))
 
+(defn- apply-agy-checked
+  [state {:keys [rid] :as msg}]
+  (if (reply? state :agy-check rid)
+    (assoc-in state (state-path :agy-check)
+              (-> (select-keys msg [:agy-command :found :path :version :models :problem])
+                  (assoc :status :done)))
+    state))
+
 (defn- apply-error
   [state {:keys [rid] :as msg}]
-  (if-let [request (some #(when (reply? state % rid) %) [:save :test])]
+  (if-let [request (some #(when (reply? state % rid) %) [:save :test :agy-check])]
     (update-in state (state-path request) merge
                {:status :failed :error (select-keys msg [:code :reason])})
     state))
@@ -96,6 +114,9 @@
     "settings.tested"
     (apply-tested state msg)
 
+    "settings.agy.checked"
+    (apply-agy-checked state msg)
+
     "permission.answered"
     (answer-automatically state (:request-id msg) (if (:allow msg) :allowed :denied))
 
@@ -119,8 +140,8 @@
       (apply-message state msg))))
 
 (defn- request
-  "Send `message` and remember it as the pending `request` (`:save` or
-  `:test`)."
+  "Send `message` and remember it as the pending `request` (`:save`,
+  `:test` or `:agy-check`)."
   [state request message]
   (assoc-in state (state-path request)
             (if (client/send! message)
@@ -134,7 +155,7 @@
     ptk/UpdateEvent
     (update [_ state]
       ;; replies to requests of an earlier connection never arrive
-      (update-in state (state-path) dissoc :save :test))
+      (update-in state (state-path) dissoc :save :test :agy-check))
 
     ptk/EffectEvent
     (effect [_ _ _]
@@ -156,6 +177,32 @@
     (update [_ state]
       (request state :save (proto/settings-set {:claude-command command})))))
 
+(defn set-engine
+  "Run the turns on `engine` (`:claude` or `:agy`) from the next one on."
+  [engine]
+  (ptk/reify ::set-engine
+    ptk/UpdateEvent
+    (update [_ state]
+      (request state :save (proto/settings-set {:engine engine})))))
+
+(defn save-agy-settings
+  "Start `agy` with `command` and run `model` on it (an empty model
+  leaves it to `agy`) from the next turn on."
+  [command model]
+  (ptk/reify ::save-agy-settings
+    ptk/UpdateEvent
+    (update [_ state]
+      (request state :save (proto/settings-set {:agy-command command :agy-model model})))))
+
+(defn check-agy-command
+  "Ask the daemon whether `command` starts `agy` and which models it
+  offers, without saving it."
+  [command]
+  (ptk/reify ::check-agy-command
+    ptk/UpdateEvent
+    (update [_ state]
+      (request state :agy-check (proto/settings-agy-check command)))))
+
 (defn check-claude-command
   "Ask the daemon whether `command` starts Claude, without saving it."
   [command]
@@ -165,12 +212,12 @@
       (request state :test (proto/settings-test command)))))
 
 (defn clear-results
-  "Forget the results of the last save and test."
+  "Forget the results of the last save and tests."
   []
   (ptk/reify ::clear-results
     ptk/UpdateEvent
     (update [_ state]
-      (update-in state (state-path) dissoc :save :test))))
+      (update-in state (state-path) dissoc :save :test :agy-check))))
 
 (defn watch-settings
   "Follow the settings and the daemon's own answers until the AI session
@@ -192,7 +239,7 @@
                    (rx/map (fn [_] (fetch-settings))))
               (->> (client/messages stream)
                    (rx/filter (fn [{:keys [type kind]}]
-                                (or (contains? #{"settings" "settings.tested" "permission.answered" "error"} type)
+                                (or (contains? #{"settings" "settings.tested" "settings.agy.checked" "permission.answered" "error"} type)
                                     (and (= "workflow.event" type) (= "answered" kind)))))
                    (rx/map handle-message)))
              (rx/take-until stopper))))))

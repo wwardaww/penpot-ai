@@ -157,11 +157,19 @@ for (const id of ["<id from the list>"]) penpotUtils.findShapeById(id)?.remove()
   mobile h1 32-40, h2 24-28, body 16. Nothing under 14.
 - Space: 4, 8, 12, 16, 24, 32, 48, 64, 96, 128; on mobile 48-64 between sections, side margin 16-24.
   One left edge for all sections.
-- Order in a section: label, heading, one sentence, content, action. Every section has a heading and
-  one idea; neighbours differ in ground or structure. One accent colour, for the main action only.
+- Every section has one idea and a clear heading. Neighbours differ in structure, not only ground:
+  no numbered labels over headings, no stat strip the brief gave no figures for. One accent colour,
+  for the main action only.
 - Nothing covers text: a mockup gets its own column, and draw its inside (bars, rows, prices); an
   empty box with a caption is no mockup.
 - Contrast 4.5:1 or more. Never grey on grey.
+
+## Before you finish
+
+Screenshot every board you drew. Redraw any section that repeats the template of the section
+before (label, heading, sentence, equal cards), wears numbered labels, or a dark hero with a
+product shot by default: give it the structure its content needs (list, table, image with text,
+quote, sequence), then look again.
 
 ## Honest report
 

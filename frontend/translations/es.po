@@ -10662,3 +10662,63 @@ msgstr "El comando tardó demasiado. Ejecútalo en un terminal para ver por qué
 #: src/app/main/ui/settings/ai.cljs
 msgid "penforge.settings.command.not-claude"
 msgstr "El comando se ejecutó, pero no respondió como Claude Code."
+
+#: src/app/main/ui/settings/ai.cljs
+msgid "penforge.settings.engine.title"
+msgstr "Motor de IA"
+
+#: src/app/main/ui/settings/ai.cljs
+msgid "penforge.settings.engine.claude"
+msgstr "Claude Code"
+
+#: src/app/main/ui/settings/ai.cljs
+msgid "penforge.settings.engine.agy"
+msgstr "Antigravity"
+
+#: src/app/main/ui/settings/ai.cljs
+msgid "penforge.settings.engine.hint"
+msgstr "El programa que ejecuta la IA en este equipo. El próximo mensaje lo usa."
+
+#: src/app/main/ui/settings/ai.cljs
+msgid "penforge.settings.agy.title"
+msgstr "Antigravity"
+
+#: src/app/main/ui/settings/ai.cljs
+msgid "penforge.settings.agy.command-label"
+msgstr "Comando que inicia Antigravity (agy)"
+
+#: src/app/main/ui/settings/ai.cljs
+msgid "penforge.settings.agy.command-hint"
+msgstr "Un nombre de comando o la ruta completa del programa. Sin argumentos."
+
+#: src/app/main/ui/settings/ai.cljs
+msgid "penforge.settings.agy.model-label"
+msgstr "Modelo"
+
+#: src/app/main/ui/settings/ai.cljs
+msgid "penforge.settings.agy.model-default"
+msgstr "El predeterminado de Antigravity"
+
+#: src/app/main/ui/settings/ai.cljs
+msgid "penforge.settings.agy.model-hint"
+msgstr "Comprobar muestra los modelos de tu cuenta. Las tareas rápidas usan un nivel más ligero del mismo modelo."
+
+#: src/app/main/ui/settings/ai.cljs
+msgid "penforge.settings.agy.model-invalid"
+msgstr "Elige un modelo de la lista."
+
+#: src/app/main/ui/settings/ai.cljs
+msgid "penforge.settings.agy.check"
+msgstr "Comprobar"
+
+#: src/app/main/ui/settings/ai.cljs
+msgid "penforge.settings.agy.works"
+msgstr "Antigravity %s funciona. Ofrece %s modelos."
+
+#: src/app/main/ui/settings/ai.cljs
+msgid "penforge.settings.agy.not-agy"
+msgstr "El comando se ejecutó, pero no respondió como Antigravity."
+
+#: src/app/main/ui/settings/ai.cljs
+msgid "penforge.settings.agy.limits"
+msgstr "Antigravity aprueba por sí mismo algunas acciones, como cambios dentro del proyecto y comandos que permiten tus propias reglas de agy. Penforge te pregunta por el resto."

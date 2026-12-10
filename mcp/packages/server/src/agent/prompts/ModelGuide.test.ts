@@ -20,7 +20,10 @@ import { PromptRegistry } from "./promptRegistry";
 
 const POSIX = process.platform !== "win32";
 const ORIGIN = "https://localhost:3449";
-const GUIDE = PromptRegistry.locate().modelGuide().trim();
+const PROMPTS = PromptRegistry.locate();
+const GUIDE = PROMPTS.modelGuide().trim();
+/** design rules sent in full after the guide to agy's models */
+const RULES = PROMPTS.guidedRules().trim();
 const CONTEXT = {
     type: "context.set",
     fileId: "file-1",
@@ -114,6 +117,14 @@ afterEach(async () => {
     rmSync(home, { recursive: true, force: true });
 });
 
+describe("the rules for models with a large context", () => {
+    test("plan the page first, then hold the design rules in full", () => {
+        assert.ok(RULES.startsWith("# Plan a page before you draw it"));
+        assert.ok(RULES.includes("\n# Design rules in full"));
+        assert.ok(RULES.indexOf("# Plan a page") < RULES.indexOf("# Design rules in full"));
+    });
+});
+
 describe("the drawing guide in the system prompt", () => {
     test("follows the Claude command from the next message on and leaves Claude's prompt as it is", async () => {
         const claude = await chatPrompt();
@@ -131,6 +142,26 @@ describe("the drawing guide in the system prompt", () => {
         assert.equal(await chatPrompt(), other);
         await useCommand("claude");
         assert.equal(await chatPrompt(), claude);
+    });
+
+    test("follows the Antigravity engine unless its model is one of Claude's", async () => {
+        const claude = await chatPrompt();
+        client.send({ type: "settings.set", rid: "s", engine: "agy" });
+        await client.next("settings");
+        assert.equal(
+            await chatPrompt(),
+            `${claude}\n${GUIDE}\n\n${RULES}\n`,
+            "the default model of agy is a Gemini one, which also gets the design rules in full"
+        );
+        assert.deepEqual(runner.received.at(-1)!.opts.mcpHeaders, LayoutCheckHeader.HEADERS);
+
+        client.send({ type: "settings.set", rid: "s", agyModel: "claude-opus-5-5-high" });
+        await client.next("settings");
+        assert.equal(await chatPrompt(), claude);
+
+        client.send({ type: "settings.set", rid: "s", engine: "claude", agyModel: "gemini-4-neon-low" });
+        await client.next("settings");
+        assert.equal(await chatPrompt(), claude, "Claude Code runs Claude");
     });
 
     test("comes with the workflow turns that draw, after their own system prompt text", async () => {

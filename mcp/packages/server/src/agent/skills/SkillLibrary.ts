@@ -60,6 +60,19 @@ export class SkillLibrary {
         "wire-prototype",
     ]);
 
+    /**
+     * Parts of the full text that models other than Claude get in their system prompt when they
+     * draw (see `ModelGuide`): such models seldom read the parts the core points to, and draw the
+     * section template the parts forbid.
+     */
+    public static readonly GUIDED_PARTS: readonly { skill: (typeof SkillLibrary.SKILLS)[number]; part: string }[] = [
+        { skill: "taste-skill", part: "copy-tells" },
+        { skill: "taste-skill", part: "sections/1-plan-in-screens" },
+        { skill: "taste-skill", part: "layout" },
+        { skill: "taste-skill", part: "system" },
+        { skill: "no-ai-slop", part: "rules" },
+    ];
+
     private static readonly FILE_NAME = /^reference\/([a-z0-9-]+)\.md$/;
     private static readonly NOTICE =
         "> Reference text of %s (MIT licence, shortened). It was written for hand-coded websites: ignore class " +
@@ -133,6 +146,29 @@ export class SkillLibrary {
             );
         }
         return SkillLibrary.NOTICE.replace("%s", skill) + part.text;
+    }
+
+    /**
+     * Gets the parts of {@link GUIDED_PARTS} as one text, each under a heading that names it, so
+     * that the model knows it need not read them again with `penforge_skill`.
+     */
+    public guidedRules(): string {
+        const parts = SkillLibrary.GUIDED_PARTS.map(({ skill, part }) => {
+            // a part's own headings move one level down, below the heading that names it
+            const text = this.text(skill, part).replace(/^(#{1,5}) /gm, "#$1 ");
+            return `## ${skill}: ${part}\n\n${text.trim()}`;
+        });
+        return [
+            "# Design rules in full",
+            "",
+            "These parts of your design rules are given here in full: apply them to every board you " +
+                "draw. Do not read them again with `penforge_skill`; read other parts there when the task " +
+                "needs them.",
+            "",
+            ...parts.map((part) => `${part}\n`),
+        ]
+            .join("\n")
+            .trim();
     }
 
     /** Splits the bundled files of a skill into whole files and their level-2 sections. */

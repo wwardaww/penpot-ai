@@ -144,15 +144,19 @@ export class ClientMessageSchema {
         z.object({ type: z.literal("project.output.status"), rid: id, projectId: id }),
         z.object({ type: z.literal("project.output.preview"), ...outputFolder }),
         z.object({ type: z.literal("project.output.set"), ...outputFolder }),
-        // Claude command and permission mode
+        // engine, Claude and agy commands, agy model and permission mode
         z.object({ type: z.literal("settings.get"), rid: id }),
         z.object({
             type: z.literal("settings.set"),
             rid: id,
             claudeCommand: z.string().max(4096).optional(),
             permissionMode: z.enum(["manual", "auto"]).optional(),
+            engine: z.enum(["claude", "agy"]).optional(),
+            agyCommand: z.string().max(4096).optional(),
+            agyModel: z.string().max(200).optional(),
         }),
         z.object({ type: z.literal("settings.test"), rid: id, claudeCommand: z.string().max(4096) }),
+        z.object({ type: z.literal("settings.agy.check"), rid: id, agyCommand: z.string().max(4096) }),
     ]);
 
     /**

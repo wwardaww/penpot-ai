@@ -5,14 +5,15 @@
 ;; Copyright (c) KALEIDOS SUBSIDIARY SL
 
 (ns frontend-tests.data.ai-settings-test
-  "AI settings: daemon replies, the daemon's own answers in the chat and
-  the result of testing the Claude command."
+  "AI settings: daemon replies, the daemon's own answers in the chat, the
+  result of testing the Claude command and the Antigravity engine."
   (:require
    ["react-dom/server" :as rds]
    [app.main.data.ai.chat :as chat]
    [app.main.data.ai.client :as client]
    [app.main.data.ai.protocol :as proto]
    [app.main.data.ai.settings :as settings]
+   [app.main.ui.hooks :as hooks]
    [app.main.ui.settings.ai :as page]
    [app.main.ui.workspace.ai.build.events :as build]
    [app.main.ui.workspace.ai.design-md.state :as design-md]
@@ -47,7 +48,10 @@
   (doseq [message [(proto/settings-get)
                    (proto/settings-set {:permission-mode :auto})
                    (proto/settings-set {:claude-command "claude-local"})
-                   (proto/settings-test "claude")]]
+                   (proto/settings-set {:engine :agy})
+                   (proto/settings-set {:agy-command "agy" :agy-model ""})
+                   (proto/settings-test "claude")
+                   (proto/settings-agy-check "agy")]]
     (t/is (proto/valid-client-message? message))
     (t/is (proto/dialog-rid? (:rid message)) "its errors stay out of the chat"))
   (t/is (= {"type" "settings.set" "permissionMode" "auto"}
@@ -62,18 +66,83 @@
            (proto/decode (json {:type "settings" :scope "session" :permissionMode "auto"}))))
   (t/is (some? (proto/decode (json {:type "settings.tested" :rid "r" :claudeCommand "claude"
                                     :found false :problem "not-found"}))))
+  (t/is (= {:type "settings.agy.checked" :rid "r" :agy-command "agy" :found true :version "1.5.28"
+            :models [{:id "gemini-4-neon-low" :label "Gemini 4 Neon (Low)"}]}
+           (proto/decode (json {:type "settings.agy.checked" :rid "r" :agyCommand "agy" :found true
+                                :version "1.5.28"
+                                :models [{:id "gemini-4-neon-low" :label "Gemini 4 Neon (Low)"}]}))))
+  (t/is (= {:type "settings" :scope "machine" :permission-mode "manual" :engine "agy"
+            :agy-command "agy" :agy-model ""}
+           (proto/decode (json {:type "settings" :scope "machine" :permissionMode "manual" :engine "agy"
+                                :agyCommand "agy" :agyModel ""}))))
   (t/is (= {:type "permission.answered" :request-id "p1" :allow true :auto true}
            (proto/decode (json {:type "permission.answered" :requestId "p1" :allow true :auto true})))))
 
 ;; --- Settings
 
+(def ^:private hidden-engine
+  {:claude-command nil :engine nil :agy-command nil :agy-model nil})
+
 (t/deftest settings-fill-the-state
-  (t/is (= {:scope :machine :permission-mode :manual :claude-command "claude"}
+  (t/is (= (merge hidden-engine {:scope :machine :permission-mode :manual :claude-command "claude"})
            (settings-of loaded)))
-  (t/is (= {:scope :session :permission-mode :auto :claude-command nil}
+  (t/is (= (merge hidden-engine {:scope :session :permission-mode :auto})
            (-> (settings/apply-message loaded {:type "settings" :scope "session" :permission-mode "auto"})
                (settings-of)))
         "a daemon that hides the command clears it"))
+
+(t/deftest engine-settings-fill-the-state
+  (t/is (= {:engine :agy :agy-command "/opt/agy" :agy-model "gemini-4-neon-low"}
+           (-> (settings/apply-message loaded {:type "settings" :scope "machine" :permission-mode "manual"
+                                               :claude-command "claude" :engine "agy"
+                                               :agy-command "/opt/agy" :agy-model "gemini-4-neon-low"})
+               (settings-of)
+               (select-keys [:engine :agy-command :agy-model])))))
+
+(t/deftest switching-the-engine-saves-it
+  (let [sent (atom nil)]
+    (with-redefs [client/send! (fn [message] (reset! sent message) true)]
+      (let [state (update-state loaded (settings/set-engine :agy))]
+        (t/is (= :pending (get-in (settings-of state) [:save :status])))
+        (t/is (= "agy" (:engine @sent))))
+      (update-state loaded (settings/save-agy-settings "/opt/agy" ""))
+      (t/is (= {:agy-command "/opt/agy" :agy-model ""} (select-keys @sent [:agy-command :agy-model]))
+            "an empty model goes to the daemon, which leaves the model to agy"))))
+
+(t/deftest checking-agy-lists-its-models
+  (with-redefs [client/send! (constantly true)]
+    (let [state   (update-state loaded (settings/check-agy-command "agy"))
+          rid     (get-in (settings-of state) [:agy-check :rid])
+          models  [{:id "gemini-4-neon-low" :label "Gemini 4 Neon (Low)"}]
+          checked {:type "settings.agy.checked" :rid rid :agy-command "agy" :found true
+                   :version "1.5.28" :models models}
+          result  (:agy-check (settings-of (settings/apply-message state checked)))]
+      (t/is (= :pending (get-in (settings-of state) [:agy-check :status])))
+      (t/is (= {:status :done :agy-command "agy" :found true :version "1.5.28" :models models} result))
+      (t/is (= :success (:level (page/agy-check-result result))))
+      (t/is (= state (settings/apply-message state (assoc checked :rid "older"))))
+      (t/is (= {:status :failed :rid rid :error {:code "bad-request" :reason "agy-command"}}
+               (-> (settings/apply-message state {:type "error" :rid rid :code "bad-request"
+                                                  :reason "agy-command" :message "x"})
+                   settings-of
+                   :agy-check)))
+      (t/is (nil? (-> (update-state state (settings/clear-results)) settings-of :agy-check)))))
+  (t/is (nil? (page/agy-check-result nil)))
+  (t/is (= :error (:level (page/agy-check-result {:status :done :found false :agy-command "agy"
+                                                  :problem "not-found"}))))
+  (t/is (= :error (:level (page/agy-check-result {:status :done :found true :agy-command "agy"
+                                                  :problem "failed"})))))
+
+(t/deftest the-model-list-keeps-the-saved-model
+  (let [models [{:id "gemini-4-neon-low" :label "Gemini 4 Neon (Low)"}]]
+    (t/is (= [page/default-model-option "gemini-4-neon-low"]
+             (mapv :id (page/model-options "" models))))
+    (t/is (= [page/default-model-option "gemini-4-neon-low"]
+             (mapv :id (page/model-options "gemini-4-neon-low" models))))
+    (t/is (= [page/default-model-option "claude-opus-5-5-high" "gemini-4-neon-low"]
+             (mapv :id (page/model-options "claude-opus-5-5-high" models)))
+          "a model the last check did not list stays selectable")
+    (t/is (= [page/default-model-option] (mapv :id (page/model-options "" nil))))))
 
 (t/deftest saving-waits-for-its-own-reply
   (with-redefs [client/send! (constantly true)]
@@ -164,6 +233,38 @@
     (t/is (nil? (:question (build/apply-message {:question {:question-id "q1"}} message))))
     (t/is (nil? (get-in (design-md/apply-message {:op {:question {:question-id "q1"}}} "design-md-import" message)
                         [:op :question])))))
+
+;; --- Engine on the settings page
+
+(defn- render-page
+  [state]
+  (with-redefs [settings/ref:settings       (atom (settings-of state))
+                settings/ref:connected      (atom true)
+                ;; the model select's dropdown portal needs a DOM
+                hooks/use-portal-container (fn ([] nil) ([_] nil))]
+    (rds/renderToStaticMarkup (mf/element page/ai-page* #js {}))))
+
+(t/deftest the-page-shows-the-form-of-the-engine-in-force
+  (let [claude (-> loaded
+                   (settings/apply-message {:type "settings" :scope "machine" :permission-mode "manual"
+                                            :claude-command "claude" :engine "claude"
+                                            :agy-command "agy" :agy-model ""}))
+        agy    (settings/apply-message claude {:type "settings" :scope "machine" :permission-mode "manual"
+                                               :claude-command "claude" :engine "agy"
+                                               :agy-command "agy" :agy-model "gemini-4-neon-low"})]
+    (t/is (str/includes? (render-page claude) "penforge-claude-command"))
+    (t/is (not (str/includes? (render-page claude) "penforge-agy-command")))
+    (t/is (str/includes? (render-page claude) "penforge-engine"))
+    (t/is (str/includes? (render-page agy) "penforge-agy-command"))
+    (t/is (str/includes? (render-page agy) "penforge-agy-model"))
+    (t/is (not (str/includes? (render-page agy) "penforge-claude-command")))
+    (t/is (not (str/includes? (render-page loaded) "penforge-engine"))
+          "a daemon without engines shows the Claude command only")))
+
+(t/deftest only-known-engines-are-sent
+  (t/is (= :agy (page/parse-engine "agy")))
+  (t/is (= :claude (page/parse-engine "claude")))
+  (t/is (nil? (page/parse-engine "gpt"))))
 
 ;; --- Mode switch
 

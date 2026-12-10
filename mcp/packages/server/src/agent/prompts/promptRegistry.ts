@@ -100,6 +100,14 @@ export class PromptRegistry {
     }
 
     /**
+     * Gets what models with a large context get after the drawing guide: how to plan a page
+     * (`page-plan.md`), then the design rules in full (see `SkillLibrary.guidedRules`).
+     */
+    public guidedRules(): string {
+        return `${this.required(join(this.promptsDir, "page-plan.md")).trim()}\n\n${this.skills.guidedRules()}`;
+    }
+
+    /**
      * Gets the raw prompt of a workflow.
      *
      * @param name - the workflow name

@@ -2,8 +2,9 @@ import { randomBytes } from "crypto";
 import { readFileSync } from "fs";
 import { mkdir, rm, writeFile } from "fs/promises";
 import { dirname } from "path";
-import type { PermissionMode } from "@penpot/mcp-common";
+import type { AiEngine, PermissionMode } from "@penpot/mcp-common";
 import { createLogger } from "../../logger";
+import { AgyModels } from "../agy/AgyModels";
 import { ClaudeCommandName } from "../claude/ClaudeCommandName";
 import { renameWithRetry } from "../workspace/renameWithRetry";
 
@@ -11,6 +12,12 @@ import { renameWithRetry } from "../workspace/renameWithRetry";
 export interface UserSettingsValues {
     claudeCommand: string;
     permissionMode: PermissionMode;
+    /** program that runs the turns */
+    engine: AiEngine;
+    /** command that starts the Antigravity CLI */
+    agyCommand: string;
+    /** model of the Antigravity CLI, "" for its own default */
+    agyModel: string;
 }
 
 /**
@@ -19,6 +26,9 @@ export interface UserSettingsValues {
  * A missing or damaged file, or a value that is not acceptable, counts as the default.
  */
 export class UserSettings {
+    /** Command that starts the Antigravity CLI until the user sets another one. */
+    public static readonly DEFAULT_AGY_COMMAND = "agy";
+
     private readonly logger = createLogger("UserSettings");
     private values: UserSettingsValues;
     /** writes one after the other, so that the last change ends up in the file */
@@ -57,10 +67,18 @@ export class UserSettings {
                 this.logger.warn("Settings file %s cannot be read; the defaults hold", this.path);
             }
         }
-        const command = typeof stored.claudeCommand === "string" ? stored.claudeCommand : "";
+        const text = (value: unknown) => (typeof value === "string" ? value : "");
+        const agyCommand = ClaudeCommandName.parse(
+            text(stored.agyCommand),
+            process.platform,
+            UserSettings.DEFAULT_AGY_COMMAND
+        );
         return {
-            claudeCommand: ClaudeCommandName.parse(command) ?? ClaudeCommandName.DEFAULT,
+            claudeCommand: ClaudeCommandName.parse(text(stored.claudeCommand)) ?? ClaudeCommandName.DEFAULT,
             permissionMode: stored.permissionMode === "auto" ? "auto" : "manual",
+            engine: stored.engine === "agy" ? "agy" : "claude",
+            agyCommand: agyCommand ?? UserSettings.DEFAULT_AGY_COMMAND,
+            agyModel: AgyModels.parse(text(stored.agyModel)) ?? "",
         };
     }
 

@@ -112,9 +112,18 @@ It installs dependencies on first run, builds, starts the daemon and prints a
 pairing link (`https://localhost:3449/#/penforge/pair?token=...`). Open it, or
 paste it into the AI tab's pairing box.
 
-Settings > AI in the app (`#/settings/ai`) holds two settings, which the daemon
-keeps in `<PENFORGE_HOME>/settings.json`:
+Settings > AI in the app (`#/settings/ai`) holds these settings, which the
+daemon keeps in `<PENFORGE_HOME>/settings.json`:
 
+- **AI engine**: Claude Code (the default) or Google Antigravity (`agy`). With
+  Antigravity each turn runs `agy acp` in the project folder, with the Penpot MCP
+  server and the same system prompt, tools and permission cards. Set its
+  command (`agy`, a name on `PATH` or an absolute path; not an alias) and its
+  model (**Check** lists `agy models`; empty leaves it to `agy`). Workflows that
+  ask for `opus`, `sonnet` or `haiku` get the `high`, `medium` or `low` level of
+  that model. Gemini models also get the drawing guide below. Antigravity
+  approves some actions itself (edits in the project, commands your own `agy`
+  rules allow); Penforge only sees what it asks about.
 - **Claude command** (`claude`): a name on `PATH`, an alias or function of your
   bash or zsh, or an absolute path, without arguments. An alias or script need
   not pass on arguments: while it runs, `claude` on its `PATH` is a stand-in

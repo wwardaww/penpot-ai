@@ -22,13 +22,19 @@ export class ClaudeCommandName {
      *
      * @param value - the text the user typed
      * @param platform - the platform whose path rules apply
-     * @returns the command without surrounding spaces ({@link DEFAULT} for an empty text), or null
+     * @param fallback - the command an empty text stands for (another program than Claude, such as
+     *   `agy`, follows the same rules)
+     * @returns the command without surrounding spaces ({@link fallback} for an empty text), or null
      *   when it is neither a bare name nor an absolute path
      */
-    public static parse(value: string, platform: NodeJS.Platform = process.platform): string | null {
+    public static parse(
+        value: string,
+        platform: NodeJS.Platform = process.platform,
+        fallback: string = ClaudeCommandName.DEFAULT
+    ): string | null {
         const command = value.trim();
         if (command === "") {
-            return ClaudeCommandName.DEFAULT;
+            return fallback;
         }
         if (ClaudeCommandName.NAME.test(command)) {
             return command;

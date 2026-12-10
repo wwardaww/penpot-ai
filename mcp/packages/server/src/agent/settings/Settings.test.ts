@@ -3,7 +3,7 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync }
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
-import type { SettingsMessage, SettingsTestedMessage, Workflow } from "@penpot/mcp-common";
+import type { SettingsAgyCheckedMessage, SettingsMessage, SettingsTestedMessage, Workflow } from "@penpot/mcp-common";
 import { AgentConfig } from "../AgentConfig";
 import { ClaudeCommands } from "../claude/ClaudeCommands";
 import { PenforgeDaemon } from "../PenforgeDaemon";
@@ -105,6 +105,9 @@ describe("the settings of the local daemon", () => {
             scope: "machine",
             permissionMode: "manual",
             claudeCommand: "claude",
+            engine: "claude",
+            agyCommand: "agy",
+            agyModel: "",
         });
     });
 
@@ -127,6 +130,9 @@ describe("the settings of the local daemon", () => {
             scope: "machine",
             permissionMode: "auto",
             claudeCommand: "claude-local",
+            engine: "claude",
+            agyCommand: "agy",
+            agyModel: "",
         };
         assert.deepEqual(await client.next("settings"), { ...expected, rid: "r1" });
         assert.deepEqual(await other.next("settings"), expected);
@@ -134,6 +140,9 @@ describe("the settings of the local daemon", () => {
         assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), {
             claudeCommand: "claude-local",
             permissionMode: "auto",
+            engine: "claude",
+            agyCommand: "agy",
+            agyModel: "",
         });
         if (process.platform !== "win32") {
             assert.equal(statSync(file).mode & 0o777, 0o600);
@@ -168,10 +177,92 @@ describe("the settings of the local daemon", () => {
 
     test("a damaged file counts as the defaults", () => {
         const file = join(home, "damaged.json");
-        for (const text of ["{", "null", '{"claudeCommand": "claude; ls", "permissionMode": "always"}']) {
+        const damaged = JSON.stringify({
+            claudeCommand: "claude; ls",
+            permissionMode: "always",
+            engine: "gpt",
+            agyCommand: "agy --yolo",
+            agyModel: "gemini 4",
+        });
+        for (const text of ["{", "null", damaged]) {
             writeFileSync(file, text);
-            assert.deepEqual(new UserSettings(file).current, { claudeCommand: "claude", permissionMode: "manual" });
+            assert.deepEqual(new UserSettings(file).current, {
+                claudeCommand: "claude",
+                permissionMode: "manual",
+                engine: "claude",
+                agyCommand: "agy",
+                agyModel: "",
+            });
         }
+    });
+
+    test("keep the Antigravity engine, its command and its model", async () => {
+        const client = await connected();
+        client.send({
+            type: "settings.set",
+            rid: "r1",
+            engine: "agy",
+            agyCommand: " /opt/agy/bin/agy ",
+            agyModel: "gemini-4-carbon-low",
+        });
+        const settings = await client.next("settings");
+        assert.deepEqual(
+            [settings.engine, settings.agyCommand, settings.agyModel],
+            ["agy", "/opt/agy/bin/agy", "gemini-4-carbon-low"]
+        );
+        assert.equal(settings.claudeCommand, "claude", "the Claude command stays for when the user goes back");
+
+        await daemon.stop();
+        await startDaemon();
+        const later = await connected();
+        later.send({ type: "settings.set", rid: "r2", agyCommand: "", agyModel: "" });
+        const reset = await later.next("settings");
+        assert.deepEqual([reset.engine, reset.agyCommand, reset.agyModel], ["agy", "agy", ""]);
+    });
+
+    test("refuse an agy command with arguments and a model that is no id", async () => {
+        const client = await connected();
+        client.send({
+            type: "settings.set",
+            rid: "r1",
+            engine: "agy",
+            agyCommand: "agy --dangerously-skip-permissions",
+        });
+        const command = await client.next("error");
+        assert.deepEqual([command.code, command.reason], ["bad-request", "agy-command"]);
+        client.send({ type: "settings.set", rid: "r2", engine: "agy", agyModel: "gemini; rm -rf" });
+        assert.equal((await client.next("error")).reason, "agy-model");
+        client.send({ type: "settings.set", rid: "r3", engine: "gemini" });
+        assert.equal((await client.next("error")).code, "bad-request");
+        client.send({ type: "settings.agy.check", rid: "r4", agyCommand: "agy acp" });
+        assert.equal((await client.next("error")).reason, "agy-command");
+        client.send({ type: "settings.get", rid: "r5" });
+        assert.equal((await client.next("settings")).engine, "claude", "a refused change changes nothing");
+    });
+
+    test("an agy command can be checked with its models", { skip: process.platform === "win32" }, async () => {
+        writeFileSync(
+            join(home, "agy-next"),
+            "#!/usr/bin/env node\n" +
+                "if (process.argv[2] === '--version') { console.log('1.5.28'); }\n" +
+                "else if (process.argv[2] === 'models') { console.log('gemini-4-neon-low\\tGemini 4 Neon (Low)'); }\n" +
+                "else { process.exit(2); }\n"
+        );
+        chmodSync(join(home, "agy-next"), 0o755);
+        const client = await connected();
+        client.send({ type: "settings.agy.check", rid: "r1", agyCommand: "agy-next" });
+        assert.deepEqual(await client.next("settings.agy.checked"), {
+            type: "settings.agy.checked",
+            rid: "r1",
+            agyCommand: "agy-next",
+            found: true,
+            path: join(home, "agy-next"),
+            version: "1.5.28",
+            models: [{ id: "gemini-4-neon-low", label: "Gemini 4 Neon (Low)" }],
+        });
+        client.send({ type: "settings.agy.check", rid: "r2", agyCommand: "agy-missing" });
+        const missing = await client.next("settings.agy.checked");
+        assert.deepEqual([missing.found, missing.problem], [false, "not-found"]);
     });
 
     test("a command can be tested before it is saved", { skip: process.platform === "win32" }, async () => {
@@ -266,7 +357,7 @@ describe("switching the permission mode", () => {
 });
 
 describe("the settings in server mode and from other computers", () => {
-    type Reply = SettingsMessage | SettingsTestedMessage;
+    type Reply = SettingsMessage | SettingsTestedMessage | SettingsAgyCheckedMessage;
 
     function client(service: SettingsService, isLocal = true) {
         const sent: Reply[] = [];
@@ -296,15 +387,27 @@ describe("the settings in server mode and from other computers", () => {
 
     test("a client on another computer neither reads nor sets the Claude command", async () => {
         const settings = new UserSettings(join(home, "other.json"));
-        const service = new SettingsService({ settings, claude: undefined as never });
+        const service = new SettingsService({ settings, claude: undefined as never, agy: undefined as never });
         const remote = client(service, false);
         service.get(remote, { type: "settings.get", rid: "r1" });
         assert.equal("claudeCommand" in remote.sent[0], false);
+        assert.equal("engine" in remote.sent[0], false);
         await assert.rejects(
             service.set(remote, { type: "settings.set", rid: "r2", claudeCommand: "evil" }),
             /belongs to the computer/
         );
+        for (const change of [{ engine: "agy" as const }, { agyCommand: "evil" }, { agyModel: "x" }]) {
+            await assert.rejects(
+                service.set(remote, { type: "settings.set", rid: "r3", ...change }),
+                /belongs to the computer/
+            );
+        }
+        await assert.rejects(
+            service.checkAgy(remote, { type: "settings.agy.check", rid: "r4", agyCommand: "agy" }),
+            /belongs to the computer/
+        );
         assert.equal(settings.current.claudeCommand, "claude");
+        assert.equal(settings.current.engine, "claude");
     });
 
     test("a mode without listeners changes quietly", () => {

@@ -266,7 +266,7 @@
 
    ["project.output.set" schema:output-pick]
 
-   ;; Claude command and permission mode
+   ;; engine, Claude and agy commands, agy model and permission mode
    ["settings.get"
     [:map [:type :string] [:rid :string]]]
 
@@ -275,10 +275,16 @@
      [:type :string]
      [:rid :string]
      [:claude-command {:optional true} :string]
-     [:permission-mode {:optional true} [:enum "manual" "auto"]]]]
+     [:permission-mode {:optional true} [:enum "manual" "auto"]]
+     [:engine {:optional true} [:enum "claude" "agy"]]
+     [:agy-command {:optional true} :string]
+     [:agy-model {:optional true} :string]]]
 
    ["settings.test"
-    [:map [:type :string] [:rid :string] [:claude-command :string]]]])
+    [:map [:type :string] [:rid :string] [:claude-command :string]]]
+
+   ["settings.agy.check"
+    [:map [:type :string] [:rid :string] [:agy-command :string]]]])
 
 ;; --- Daemon -> client
 
@@ -480,14 +486,17 @@
        [:sub-folder :boolean]
        [:existing :boolean]]]]]
 
-   ;; Claude command and permission mode
+   ;; engine, Claude and agy commands, agy model and permission mode
    ["settings"
     [:map
      [:type :string]
      [:rid {:optional true} :string]
      [:scope [:enum "machine" "session"]]
      [:permission-mode [:enum "manual" "auto"]]
-     [:claude-command {:optional true} :string]]]
+     [:claude-command {:optional true} :string]
+     [:engine {:optional true} [:enum "claude" "agy"]]
+     [:agy-command {:optional true} :string]
+     [:agy-model {:optional true} :string]]]
 
    ["settings.tested"
     [:map
@@ -498,6 +507,17 @@
      [:kind {:optional true} :string]
      [:path {:optional true} :string]
      [:version {:optional true} :string]
+     [:problem {:optional true} :string]]]
+
+   ["settings.agy.checked"
+    [:map
+     [:type :string]
+     [:rid :string]
+     [:agy-command :string]
+     [:found :boolean]
+     [:path {:optional true} :string]
+     [:version {:optional true} :string]
+     [:models {:optional true} [:vector [:map [:id :string] [:label :string]]]]
      [:problem {:optional true} :string]]]
 
    ;; a design tool found no MCP plugin session for this tab: restart
@@ -709,24 +729,37 @@
    :rid (or rid (next-rid))
    :project-id (str project-id)})
 
-;; Claude command and permission mode
+;; engine, Claude and agy commands, agy model and permission mode
 
 (defn settings-get
   []
   {:type "settings.get" :rid (next-dialog-rid)})
 
 (defn settings-set
-  [{:keys [claude-command permission-mode]}]
+  [{:keys [claude-command permission-mode engine agy-command agy-model]}]
   (cond-> {:type "settings.set" :rid (next-dialog-rid)}
     (some? claude-command)
     (assoc :claude-command claude-command)
 
     (some? permission-mode)
-    (assoc :permission-mode (name permission-mode))))
+    (assoc :permission-mode (name permission-mode))
+
+    (some? engine)
+    (assoc :engine (name engine))
+
+    (some? agy-command)
+    (assoc :agy-command agy-command)
+
+    (some? agy-model)
+    (assoc :agy-model agy-model)))
 
 (defn settings-test
   [claude-command]
   {:type "settings.test" :rid (next-dialog-rid) :claude-command claude-command})
+
+(defn settings-agy-check
+  [agy-command]
+  {:type "settings.agy.check" :rid (next-dialog-rid) :agy-command agy-command})
 
 (defn workflow-run
   [{:keys [rid name params]}]

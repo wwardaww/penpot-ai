@@ -311,6 +311,8 @@ export class AgentSession implements AgentClient, SettingsClient {
                 return this.settings().set(this, message);
             case "settings.test":
                 return this.settings().test(this, message);
+            case "settings.agy.check":
+                return this.settings().checkAgy(this, message);
         }
     }
 
