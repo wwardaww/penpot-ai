@@ -333,6 +333,45 @@ describe("instruct", () => {
         assert.equal(captures.length, 4);
     });
 
+    test("a call that runs into the time limit does not end the run", async () => {
+        const answer = tools();
+        const slow = (name: string, args: any) => {
+            const outline = name === "execute_code" && String(args.code).includes("visit(shape, false, true)");
+            if ((name === "capture_node_screenshot" || outline) && JSON.stringify(args).includes("b-cart")) {
+                throw new Error("Request timed out");
+            }
+            return answer(name, args);
+        };
+        const started = await run({ projectType: "web", tool: slow, turn: guideTurn() });
+        await instruct.run(started.ctx, { action: "run" });
+
+        assert.deepEqual(
+            result(started).screens.map((screen: any) => screen.captured),
+            [true, false]
+        );
+        assert.match(
+            readFileSync(join(output, "PenforgeUI", "guides", "cart.md"), "utf8"),
+            /The layers could not be read\./
+        );
+        assert.ok(existsSync(join(output, "PenforgeUI", "README.md")));
+    });
+
+    test("a design read that fails once is tried again", async () => {
+        const answer = tools();
+        let failed = false;
+        const tool = (name: string, args: any) => {
+            if (!failed && name === "execute_code" && String(args.code).includes("typographies")) {
+                failed = true;
+                throw new Error("Request timed out");
+            }
+            return answer(name, args);
+        };
+        const started = await run({ projectType: "web", tool, turn: guideTurn() });
+        await instruct.run(started.ctx, { action: "run" });
+        assert.equal(failed, true);
+        assert.equal(result(started).assets, 1);
+    });
+
     test("the data guides reach the folder first; the notes come in up to three turns at once", async () => {
         const many = Array.from({ length: 26 }, (_, n) => ({ ...BOARDS[0], id: `b-${n}`, name: `Screen ${n}` }));
         const tool = (name: string, args: any) => (name === "list_boards" ? okJson(many) : tools()(name, args));

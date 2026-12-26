@@ -8,17 +8,34 @@ import { createLogger } from "../../logger";
  * Connects lazily and reconnects after a failed call.
  */
 export class McpToolsClient {
+    /** seconds a call may take longer than the bridge lets the plugin work */
+    private static readonly MARGIN_S = 15;
+
     private readonly logger = createLogger("McpToolsClient");
     private client: Promise<Client> | null = null;
 
     /**
      * @param mcpUrl - URL of the Penpot MCP endpoint
      * @param headers - headers sent with every request (server mode: the user's bridge token)
+     * @param timeoutMs - time limit of one tool call
      */
     constructor(
         private readonly mcpUrl: string,
-        private readonly headers?: Record<string, string>
+        private readonly headers?: Record<string, string>,
+        private readonly timeoutMs: number = McpToolsClient.callTimeoutMs()
     ) {}
+
+    /**
+     * Gets the time limit of one tool call: a little more than the plugin bridge's own limit, so a
+     * slow call ends with the bridge's error result. The MCP client's default (60 s) is shorter than
+     * the bridge's and would give up on calls that still succeed.
+     *
+     * @param env - the environment (`PENPOT_MCP_TOOL_TIMEOUT_S`, see `PenpotMcpServer`)
+     */
+    public static callTimeoutMs(env: NodeJS.ProcessEnv = process.env): number {
+        const seconds = parseInt(env.PENPOT_MCP_TOOL_TIMEOUT_S ?? "120", 10);
+        return ((Number.isNaN(seconds) ? 120 : seconds) + McpToolsClient.MARGIN_S) * 1000;
+    }
 
     /**
      * Calls a tool.
@@ -29,7 +46,7 @@ export class McpToolsClient {
     public async call(toolName: string, args: Record<string, unknown>): Promise<WorkflowToolResult> {
         try {
             const client = await this.connect();
-            const result = await client.callTool({ name: toolName, arguments: args });
+            const result = await client.callTool({ name: toolName, arguments: args }, { timeout: this.timeoutMs });
             const content = Array.isArray(result.content) ? (result.content as unknown[]) : [];
             return {
                 isError: result.isError === true,

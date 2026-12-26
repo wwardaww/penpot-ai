@@ -1,6 +1,6 @@
 import { writeFile } from "fs/promises";
 import { join } from "path";
-import type { WorkflowContext } from "@penpot/mcp-common";
+import type { WorkflowContext, WorkflowToolResult } from "@penpot/mcp-common";
 import type { ScreenBoard } from "../linked/RedesignScreens";
 import { DesignTokens } from "../tokens/DesignTokens";
 import { PenpotTokenReader } from "../tokens/PenpotTokenReader";
@@ -85,7 +85,7 @@ return { colors, typographies, fonts: Object.values(fonts), assets };
 
     /**
      * @param ctx - the workflow context
-     * @param attempts - tries per screenshot
+     * @param attempts - tries per screenshot and design read
      */
     constructor(
         private readonly ctx: WorkflowContext,
@@ -130,8 +130,17 @@ return { colors, typographies, fonts: Object.values(fonts), assets };
             "BOARD_IDS",
             JSON.stringify(boards.map((board) => board.boardId))
         ).replace("MAX_ASSETS", String(DesignSpecExport.MAX_ASSETS));
-        const result = await this.ctx.tools.call("execute_code", { code });
+        let result = await this.call("execute_code", { code });
+        for (let attempt = 1; result.isError && attempt < this.attempts; attempt++) {
+            this.checkCancelled();
+            result = await this.call("execute_code", { code });
+        }
         if (result.isError) {
+            this.ctx.emit("log", {
+                code: "facts-failed",
+                params: {},
+                text: "Could not read the fonts, colours and assets of the design",
+            });
             return empty;
         }
         try {
@@ -163,7 +172,7 @@ return { colors, typographies, fonts: Object.values(fonts), assets };
             const slug = DesignSpecExport.uniqueSlug(asset.name, slugs);
             const png = await this.capture(asset.id, 2, join(out, "assets", `${slug}.png`));
             if (asset.kind === "icon") {
-                const svg = await this.ctx.tools.call("export_shape", { shapeId: asset.id, format: "svg" });
+                const svg = await this.call("export_shape", { shapeId: asset.id, format: "svg" });
                 if (!svg.isError && svg.text.includes("<svg")) {
                     await writeFile(join(out, "assets", `${slug}.svg`), svg.text, "utf8");
                 }
@@ -279,7 +288,7 @@ return { colors, typographies, fonts: Object.values(fonts), assets };
 
     private async capture(nodeId: string, scale: number, file: string): Promise<boolean> {
         for (let attempt = 0; attempt < this.attempts; attempt++) {
-            const result = await this.ctx.tools.call("capture_node_screenshot", { nodeId, scale, format: "png" });
+            const result = await this.call("capture_node_screenshot", { nodeId, scale, format: "png" });
             const image = (result.content as Array<{ type?: unknown; data?: unknown }>).find(
                 (part) => part?.type === "image" && typeof part.data === "string"
             ) as { data: string } | undefined;
@@ -291,6 +300,16 @@ return { colors, typographies, fonts: Object.values(fonts), assets };
         }
         this.ctx.emit("log", { code: "capture-failed", params: { nodeId }, text: `Could not capture ${nodeId}` });
         return false;
+    }
+
+    /** Calls a tool; a call that throws (a time limit) is an error result, so one layer never ends the export. */
+    private async call(tool: string, args: Record<string, unknown>): Promise<WorkflowToolResult> {
+        try {
+            return await this.ctx.tools.call(tool, args);
+        } catch (error) {
+            this.checkCancelled();
+            return { isError: true, content: [], text: String(error) };
+        }
     }
 
     private checkCancelled(): void {

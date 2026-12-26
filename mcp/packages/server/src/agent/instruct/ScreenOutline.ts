@@ -151,11 +151,12 @@ return visit(shape, false, true);
             "MAX_NODES",
             String(ScreenOutline.MAX_NODES)
         );
-        const result = await this.tools.call("execute_code", { code });
-        if (result.isError) {
-            return null;
-        }
         try {
+            // a call may also throw (a time limit): the guide then goes without its tree
+            const result = await this.tools.call("execute_code", { code });
+            if (result.isError) {
+                return null;
+            }
             // a slow call carries a note after the JSON
             const json = result.text.split("\n\nNOTE: ")[0];
             const parsed = JSON.parse(json) as { result?: OutlineNode | null };

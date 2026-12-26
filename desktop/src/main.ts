@@ -7,6 +7,7 @@ import { boot, projectsDirOf, type RunningApp } from "./boot";
 import { detectClaude, loginShellPath, openLoginTerminal, type ClaudeStatus } from "./claude/detectClaude";
 import { DesktopState, type Persona } from "./config/DesktopState";
 import { dataLayout } from "./config/layout";
+import { appWindowPreferences } from "./config/windows";
 import { shutdownChecks, smokeChecks } from "./smoke";
 import type { ServiceStatus } from "./supervisor/Supervisor";
 
@@ -113,7 +114,7 @@ function guardWindow(win: BrowserWindow, origin: string): void {
             return {
                 action: "allow",
                 overrideBrowserWindowOptions: {
-                    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
+                    webPreferences: appWindowPreferences(),
                 },
             };
         }
@@ -160,7 +161,7 @@ function createMainWindow(app_: RunningApp): BrowserWindow {
         height: 900,
         show: false,
         title: "Penforge",
-        webPreferences: { preload: appPreloadFile(), contextIsolation: true, sandbox: true, nodeIntegration: false },
+        webPreferences: appWindowPreferences(appPreloadFile()),
     });
     guardWindow(win, origin);
     // W38: native folder dialog for linking a Game UI / Existing project, for the app origin only
