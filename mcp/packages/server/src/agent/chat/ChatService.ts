@@ -16,6 +16,7 @@ import { createLogger } from "../../logger";
 import { AgentError, type AgentClient } from "../AgentClient";
 import { RunnerNotConfiguredError } from "../runner/ClaudeRunner";
 import { CanvasCheck } from "./CanvasCheck";
+import { CanvasHelpers } from "./CanvasHelpers";
 import { AnimationSteps } from "../animations/AnimationSteps";
 import { DesignSystemTurnCheck } from "../designsystem/conformance/TurnCheck";
 import { ConversationRecap } from "./ConversationRecap";
@@ -294,6 +295,7 @@ export class ChatService {
         let failure: string | undefined;
         // W32: a Play line after each successful update_animations call
         const animationSteps = new AnimationSteps();
+        const helpers = new CanvasHelpers(setup.workspace, conversationId);
         try {
             const events = this.turns.run(
                 { ...setup, permissions: guard },
@@ -305,10 +307,13 @@ export class ChatService {
                     noteMissingSelection: true,
                     selectionDismissed: message.selectionDismissed,
                     // a new session after an edit, delete or revert gets what was said so far
-                    systemPromptAppend: ConversationRecap.text(earlier),
+                    systemPromptAppend: [ConversationRecap.text(earlier), await helpers.note()]
+                        .filter(Boolean)
+                        .join("\n\n"),
                 }
             );
             for await (const event of events) {
+                await helpers.observe(event);
                 switch (event.kind) {
                     case "session":
                         if (event.sessionId !== resumeSessionId) {

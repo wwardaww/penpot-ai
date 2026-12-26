@@ -59,6 +59,26 @@ test("keeps a session id Claude chose itself", async () => {
     assert.deepEqual(decision, { allow: true, updatedInput: { sessionId: "other" } });
 });
 
+test("replaces the session id of a closed tab, and keeps one that is connected", async () => {
+    const connected = new Set(["tab-2", "tab-3"]);
+    const policy = new ToolPermissionPolicy(
+        new PathGuard(root),
+        new RecordingAsker({ allow: false, remember: false }),
+        () => "tab-2",
+        undefined,
+        (sessionId) => connected.has(sessionId)
+    );
+    const sessionOf = async (sessionId: string) => {
+        const input = { code: "1", sessionId };
+        const decision = await policy.decide({ toolName: "mcp__penpot__execute_code", input, signal });
+        assert.equal(decision.allow, true);
+        return (decision as { updatedInput?: { sessionId?: string } }).updatedInput?.sessionId;
+    };
+    // the conversation was resumed after Penforge was closed and opened again
+    assert.equal(await sessionOf("tab-1"), "tab-2");
+    assert.equal(await sessionOf("tab-3"), "tab-3");
+});
+
 test("allows writing inside the project without asking", async () => {
     const asker = new RecordingAsker({ allow: false, remember: false });
     const policy = new ToolPermissionPolicy(new PathGuard(root), asker, () => undefined);

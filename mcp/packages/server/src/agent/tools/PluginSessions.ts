@@ -12,6 +12,13 @@ export interface PluginSessionDirectory {
      * @returns the session id, or undefined when no tab shows the file
      */
     sessionForFile(fileId: string): string | undefined;
+
+    /**
+     * Tells whether a session is connected now. A tab gets a new session id each time it is opened.
+     *
+     * @param sessionId - the session
+     */
+    isConnected(sessionId: string): boolean;
 }
 
 /**
@@ -29,8 +36,15 @@ export class BridgeSessionDirectory implements PluginSessionDirectory {
     ) {}
 
     public sessionForFile(fileId: string): string | undefined {
-        const sessions = this.bridge.getUserConnections(null)?.getSessions() ?? [];
         // the same file open in two tabs: either session reads the same design
-        return sessions.find((session) => session.fileId === fileId)?.sessionId;
+        return this.sessions().find((session) => session.fileId === fileId)?.sessionId;
+    }
+
+    public isConnected(sessionId: string): boolean {
+        return this.sessions().some((session) => session.sessionId === sessionId);
+    }
+
+    private sessions(): PenpotSession[] {
+        return this.bridge.getUserConnections(null)?.getSessions() ?? [];
     }
 }

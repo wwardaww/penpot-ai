@@ -11,7 +11,8 @@ import type { PermissionAsker, PermissionPrompt } from "./PermissionBroker";
 /**
  * Permission policy for Claude's tool uses within one project.
  *
- * - Penpot MCP tools are allowed; the tab's MCP session id is added when missing. Uses that delete
+ * - Penpot MCP tools are allowed; the tab's MCP session id is added when missing, and replaces one
+ *   that is no longer connected (a resumed conversation remembers the id of a closed tab). Uses that delete
  *   pages, library items, tokens or comments ({@link DestructiveDesign}) need the user's permission.
  * - File tools are allowed inside the project folder and, for a Game UI / Existing project (W38),
  *   inside its linked folder (the guard holds both); outside them the user is asked.
@@ -59,12 +60,14 @@ export class ToolPermissionPolicy implements ToolPermissionHandler {
      * @param asker - asks the user
      * @param mcpSessionId - gets the Penpot MCP session of the client's tab
      * @param area - the project folder and the Penforge home around it (protected outside the project)
+     * @param isConnected - tells whether a Penpot MCP session is connected now
      */
     constructor(
         private readonly guard: PathGuard,
         private readonly asker: PermissionAsker,
         private readonly mcpSessionId: () => string | undefined,
-        private readonly area?: { projectRoot: string; penforgeHome: string }
+        private readonly area?: { projectRoot: string; penforgeHome: string },
+        private readonly isConnected: (sessionId: string) => boolean = () => true
     ) {
         this.limits = new AutoApprovalLimits({
             cwd: area?.projectRoot ?? guard.root,
@@ -228,7 +231,8 @@ export class ToolPermissionPolicy implements ToolPermissionHandler {
 
     private withSessionId(input: Record<string, unknown>): Record<string, unknown> {
         const sessionId = this.mcpSessionId();
-        if (!sessionId || input.sessionId !== undefined) {
+        const chosen = input.sessionId;
+        if (!sessionId || (chosen !== undefined && (typeof chosen !== "string" || this.isConnected(chosen)))) {
             return input;
         }
         return { ...input, sessionId };

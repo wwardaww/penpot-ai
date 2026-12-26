@@ -128,11 +128,18 @@ export class AgentSession implements AgentClient, SettingsClient {
                 policy: ToolPermissionPolicyFor.session(
                     gate,
                     workspace,
-                    new ToolPermissionPolicy(workspace.guard, this.broker, () => this.mcpSessionId(), {
-                        projectRoot: workspace.root,
-                        // <home>/projects/<id>
-                        penforgeHome: resolve(workspace.root, "..", ".."),
-                    })
+                    new ToolPermissionPolicy(
+                        workspace.guard,
+                        this.broker,
+                        () => this.mcpSessionId(),
+                        {
+                            projectRoot: workspace.root,
+                            // <home>/projects/<id>
+                            penforgeHome: resolve(workspace.root, "..", ".."),
+                        },
+                        // unknown without a directory (server mode): Claude's choice stays
+                        (sessionId) => this.deps.pluginSessions?.isConnected(sessionId) ?? true
+                    )
                 ),
             };
         }

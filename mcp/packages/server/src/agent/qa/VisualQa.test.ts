@@ -179,6 +179,8 @@ describe("BridgeSessionDirectory", () => {
 
         assert.equal(directory.sessionForFile("f-b"), "s-3");
         assert.equal(directory.sessionForFile("f-x"), undefined);
+        assert.equal(directory.isConnected("s-2"), true);
+        assert.equal(directory.isConnected("s-9"), false);
         assert.equal(
             new BridgeSessionDirectory({ getUserConnections: () => undefined }).sessionForFile("f-a"),
             undefined

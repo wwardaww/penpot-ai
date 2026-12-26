@@ -510,7 +510,10 @@ test("a tab without its own MCP session gets the plugin session of its file", as
         registry,
         tools: null,
         authTimeoutMs: 500,
-        pluginSessions: { sessionForFile: (fileId) => (fileId === "file-1" ? "plugin-7" : undefined) },
+        pluginSessions: {
+            sessionForFile: (fileId) => (fileId === "file-1" ? "plugin-7" : undefined),
+            isConnected: (sessionId) => sessionId === "plugin-7",
+        },
     });
     await routed.start();
     try {
