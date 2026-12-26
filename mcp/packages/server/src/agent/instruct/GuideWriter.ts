@@ -5,6 +5,9 @@ import type { ScreenBoard } from "../linked/RedesignScreens";
 import type { ScreenFiles } from "./DesignSpecExport";
 import { type OutlineNode, ScreenOutline } from "./ScreenOutline";
 
+/** What a specification is for; decides the sections of its guides. */
+export type SpecTarget = "web" | "mobile" | "game";
+
 /** Navigation edge with the names of its screens. */
 export interface NamedEdge {
     from: string;
@@ -33,9 +36,9 @@ class NoTools implements WorkflowToolFilter {
 /**
  * Writes the screen guides of Instruct (W41). The daemon writes the design data itself (layer
  * tree with sizes, layouts, colours and tokens; flows; animations; assets) from one plugin call per
- * screen. Claude only adds what needs judgement (purpose, breakpoints or screen sizes, states,
- * accessibility, build order), for several screens per turn, without tools, from a short outline
- * in the prompt: a turn costs one model call instead of dozens of design reads.
+ * screen. Claude only adds what needs judgement (purpose, breakpoints, screen sizes or anchors,
+ * states, accessibility, build order or engine steps), for several screens per turn, without tools,
+ * from a short outline in the prompt: a turn costs one model call instead of dozens of design reads.
  */
 export class GuideWriter {
     /** screens per Claude turn */
@@ -47,16 +50,25 @@ export class GuideWriter {
     /** model of the notes: they need judgement, not the strongest model */
     public static readonly MODEL = "sonnet";
 
+    /** heading of the section on sizes, by target */
+    private static readonly SIZES_HEADING: Record<SpecTarget, string> = {
+        web: "Breakpoints",
+        mobile: "Screen sizes",
+        game: "Anchors and sizes",
+    };
+
     private readonly outlines = new Map<string, OutlineNode | null>();
     private readonly notes = new Map<string, ScreenNotes>();
 
     /**
      * @param ctx - the workflow context
-     * @param mobile - whether the project is a mobile app
+     * @param target - what the specification is for
+     * @param uiSystem - name of the game's UI system, or null when the project is no game
      */
     constructor(
         private readonly ctx: WorkflowContext,
-        private readonly mobile: boolean
+        private readonly target: SpecTarget,
+        private readonly uiSystem: string | null = null
     ) {}
 
     /**
@@ -161,6 +173,7 @@ export class GuideWriter {
         const prompt = [
             `Write the notes of these ${batch.length} screens. Use no tool: everything you need is below.`,
             `All screens of the file: ${all}.`,
+            ...(this.uiSystem !== null ? [`Target UI system: ${this.uiSystem}.`] : []),
             "",
             ...blocks,
         ].join("\n");
@@ -239,7 +252,6 @@ export class GuideWriter {
             sections.delete(key);
             return [`## ${key}`, body, ""];
         };
-        const sizesHeading = this.mobile ? "Screen sizes" : "Breakpoints";
         const flows = GuideWriter.flowLines(board.boardId, edges);
         const motion = GuideWriter.animationLines(board.boardId, animations);
         const assets = outline ? ScreenOutline.assets(outline) : [];
@@ -257,7 +269,7 @@ export class GuideWriter {
             "## Layout tree",
             outline ? ScreenOutline.tree(outline) : "The layers could not be read.",
             "",
-            ...take(sizesHeading),
+            ...take(GuideWriter.SIZES_HEADING[this.target]),
             ...take("States"),
             "## Flows",
             ...(flows.length > 0 ? flows : ["No navigation is drawn for this screen."]),

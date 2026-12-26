@@ -2,12 +2,14 @@ import { mkdir, rm, writeFile } from "fs/promises";
 import { dirname, join } from "path";
 import type { WorkflowContext, WorkflowWorkspaceApi } from "@penpot/mcp-common";
 import { BuildLock } from "../build/BuildLock";
+import { GameUiExport } from "../linked/GameUiExport";
 import { LinkedFolders } from "../linked/LinkedFolders";
+import { LinkedWorkspace } from "../linked/LinkedWorkspace";
 import { RedesignScreens, type ScreenBoard } from "../linked/RedesignScreens";
 import { FolderPaths } from "../workspace/FolderPaths";
 import type { ProjectOutput } from "../workspace/ProjectOutput";
 import { DesignSpecExport, type ScreenFiles } from "./DesignSpecExport";
-import { GuideWriter } from "./GuideWriter";
+import { GuideWriter, type SpecTarget } from "./GuideWriter";
 import { SpecFolder } from "./SpecFolder";
 
 /** Params of the `instruct` workflow. */
@@ -17,7 +19,7 @@ export interface InstructParams {
 
 /** Why Instruct cannot run. */
 export type InstructErrorCode =
-    "wrong-type" | "no-folder" | "folder-missing" | "folder-refused" | "folder-taken" | "no-screens" | "busy";
+    "no-folder" | "folder-missing" | "folder-refused" | "folder-taken" | "no-screens" | "busy";
 
 /** Refusal of the `instruct` workflow, reported as `result {error, message}`. */
 export class InstructError extends Error {
@@ -58,8 +60,8 @@ interface FlowEdge {
 }
 
 /**
- * Instruct (W41): writes the design of a web or mobile project as a specification for a developer,
- * without any code. The result is the `PenforgeUI/` folder in the folder the user picked:
+ * Instruct (W41): writes the design of a project as a specification for a developer, without any
+ * code. The result is the `PenforgeUI/` folder in the folder the user picked:
  * `screens/` (PNG 1× and 2×), `assets/`, `tokens.json`, `fonts.md`, `README.md` and one
  * `guides/<screen>.md` per screen.
  *
@@ -69,6 +71,9 @@ interface FlowEdge {
  * as they are ready: the screens, assets, tokens and data guides first, then the notes after each
  * Claude turn, so the folder fills while the run goes on and a stopped run keeps what was done.
  * Files of the last run are removed only when the run ends. No git command runs.
+ *
+ * A Game UI project gets guides for its engine's UI system. Unlike its Re-Design
+ * ({@link GameUiExport}), Instruct leaves the game's folder and repository alone.
  */
 export class InstructExport {
     private static readonly GENERATOR = "penforge-instruct";
@@ -121,18 +126,24 @@ export class InstructExport {
         const themes = await this.spec.tokens(out, facts, InstructExport.GENERATOR);
         await writeFile(
             join(out, "fonts.md"),
-            DesignSpecExport.fontsMarkdown(facts, {
-                intro: ["Families, sizes and weights used by the screens."],
-                sizes: this.mobile ? "Sizes (pt / dp)" : "Sizes (px)",
-            }),
+            DesignSpecExport.fontsMarkdown(
+                facts,
+                this.target === "game"
+                    ? GameUiExport.FONTS_TEXT
+                    : {
+                          intro: ["Families, sizes and weights used by the screens."],
+                          sizes: this.target === "mobile" ? "Sizes (pt / dp)" : "Sizes (px)",
+                      }
+            ),
             "utf8"
         );
         this.checkCancelled();
         // the screens are in the folder before Claude starts on the guides
         await target.publish(out, true);
         const edges = await this.flows();
-        await this.writeGuides(boards, out, screens, edges, () => target.publish(out, true));
-        await writeFile(join(out, "README.md"), this.readme(boards, screens, assets, edges, themes), "utf8");
+        const uiSystem = await this.uiSystem();
+        await this.writeGuides(boards, out, screens, edges, uiSystem, () => target.publish(out, true));
+        await writeFile(join(out, "README.md"), this.readme(boards, screens, assets, edges, themes, uiSystem), "utf8");
         this.checkCancelled();
         this.progress("write", "Writing the folder");
         const published = await target.publish(out);
@@ -154,11 +165,6 @@ export class InstructExport {
 
     /** The `PenforgeUI` folder to write, checked again before every run. */
     private folder(): string {
-        const type = this.ctx.context.projectType;
-        // the Re-Design of a Game UI project writes this folder itself
-        if (type === "game") {
-            throw new InstructError("wrong-type", "Instruct is for web, mobile and existing projects");
-        }
         const workspace = this.ctx.workspace as WorkflowWorkspaceApi & { outputFolder?: ProjectOutput | null };
         const root = workspace.outputFolder?.outputRoot;
         if (!root) {
@@ -182,8 +188,18 @@ export class InstructExport {
         return new RedesignScreens(this.ctx).list();
     }
 
-    private get mobile(): boolean {
-        return this.ctx.context.platform === "mobile";
+    private get target(): SpecTarget {
+        const { projectType, platform } = this.ctx.context;
+        return projectType === "game" ? "game" : platform === "mobile" ? "mobile" : "web";
+    }
+
+    /** Name of the UI system a Game UI project's guides are for; null for other projects. */
+    private async uiSystem(): Promise<string | null> {
+        if (this.target !== "game") {
+            return null;
+        }
+        const engine = LinkedWorkspace.of(this.ctx).link?.engine ?? null;
+        return GameUiExport.frameworkName(await GameUiExport.framework(this.ctx, engine));
     }
 
     private async flows(): Promise<FlowEdge[]> {
@@ -213,6 +229,7 @@ export class InstructExport {
         out: string,
         screens: ScreenFiles[],
         edges: FlowEdge[],
+        uiSystem: string | null,
         publish: () => Promise<unknown>
     ): Promise<void> {
         const animations = await this.read("get_animation_spec", { fileId: this.ctx.context.fileId });
@@ -222,7 +239,7 @@ export class InstructExport {
             fromName: names.get(edge.from) ?? null,
             toName: names.get(edge.to) ?? null,
         }));
-        await new GuideWriter(this.ctx, this.mobile).write(
+        await new GuideWriter(this.ctx, this.target, uiSystem).write(
             join(out, "guides"),
             screens,
             boards,
@@ -237,8 +254,15 @@ export class InstructExport {
         screens: ScreenFiles[],
         assets: number,
         edges: FlowEdge[],
-        themes: { themes: string[]; active: string[] }
+        themes: { themes: string[]; active: string[] },
+        uiSystem: string | null
     ): string {
+        const subject = { web: "a responsive web app", mobile: "a mobile app", game: "an in-game UI" }[this.target];
+        const guides = {
+            web: "layout tree, sizes and breakpoints, states, flows, animations",
+            mobile: "layout tree, sizes and safe areas, states, flows, animations",
+            game: "layout tree, anchors and sizes, states, flows, animations, engine steps",
+        }[this.target];
         const slugs = new Map(boards.map((board, index) => [board.boardId, screens[index]]));
         const links = edges
             .filter((edge) => slugs.has(edge.from) && slugs.has(edge.to))
@@ -251,8 +275,10 @@ export class InstructExport {
         return [
             "# PenforgeUI",
             "",
-            `Specification of ${this.mobile ? "a mobile app" : "a responsive web app"}, exported from Penpot by`,
-            "Penforge. It holds no code: build the app from the screens, tokens and guides with any stack.",
+            `Specification of ${subject}, exported from Penpot by`,
+            uiSystem === null
+                ? "Penforge. It holds no code: build the app from the screens, tokens and guides with any stack."
+                : `Penforge. It holds no code: build the screens in ${uiSystem} from the images, tokens and guides.`,
             "",
             "## Folder",
             "- `screens/` — every screen as PNG at 1× and 2× (`<screen>@2x.png`).",
@@ -266,9 +292,7 @@ export class InstructExport {
                   ]
                 : []),
             "- `fonts.md` — font families, sizes and where to get them.",
-            this.mobile
-                ? "- `guides/` — one guide per screen: layout tree, sizes and safe areas, states, flows, animations."
-                : "- `guides/` — one guide per screen: layout tree, sizes and breakpoints, states, flows, animations.",
+            `- \`guides/\` — one guide per screen: ${guides}.`,
             "",
             "## Screens",
             ...screens.map((screen) => `- [${screen.name}](guides/${screen.slug}.md) — ![](${screen.png1x})`),

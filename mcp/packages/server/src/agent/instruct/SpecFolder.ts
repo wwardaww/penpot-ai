@@ -21,7 +21,7 @@ export interface SpecPublishResult {
 }
 
 /**
- * The `PenforgeUI/` folder of a web or mobile project (W41 Instruct), in a folder the user picked.
+ * The `PenforgeUI/` folder of Instruct (W41), in a folder the user picked.
  *
  * Its manifest `.penforge-ui.json` names the project and lists the files Penforge wrote. A run
  * replaces only those: files the user added stay, and files the user changed are moved to

@@ -21,6 +21,7 @@
   (:require
    [app.main.data.ai.actions :as actions]
    [app.main.data.ai.preview :as preview]
+   [app.main.data.penforge :as pf]
    [app.main.store :as st]
    [app.main.ui.ds.foundations.assets.icon :as i]
    [app.main.ui.workspace.ai.build.events :as build]
@@ -86,7 +87,7 @@
   :order 91
   :split-of :ai/build
   :scopes #{:island :main-menu :command-palette}
-  ;; like Build: not for Game UI and Existing projects
+  ;; like Build; Game UI and Existing projects have `:ai/instruct-linked`
   :visible? (fn [state]
               (let [build-action (get @actions/registry :ai/build)]
                 (boolean (and (some? build-action)
@@ -96,19 +97,19 @@
   :run (fn [_]
          (st/emit! (instruct/start)))})
 
-;; An Existing project changes its code with Re-Design; Instruct sits in
-;; the dropdown of that button and writes the specification to a folder
-;; the user picks, as in web and mobile projects. A Game UI project gets
-;; such a folder from its Re-Design already.
+;; Game UI and Existing projects have the Re-Design button, which works on
+;; their linked folder. Instruct sits in its dropdown and writes the
+;; specification to a folder the user picks, as in web and mobile
+;; projects.
 (actions/register-action!
- {:id :ai/instruct-existing
+ {:id :ai/instruct-linked
   :label #(tr "penforge.instruct.action")
   :icon i/document
   :order 91
   :split-of :ai/redesign-code
   :scopes #{:island :main-menu :command-palette}
   :visible? (fn [state]
-              (= :existing (get-in state [:penforge-project-settings (:current-project-id state)])))
+              (pf/linked-platform? (get-in state [:penforge-project-settings (:current-project-id state)])))
   :enabled? (fn [state] (not (building? state)))
   :run (fn [_]
          (st/emit! (instruct/start)))})

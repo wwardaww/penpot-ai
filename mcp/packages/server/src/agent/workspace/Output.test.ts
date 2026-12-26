@@ -293,6 +293,26 @@ describe("refused folders", () => {
         assert.equal(await refusal(send("set", "project-a", folder)), "inside-git");
     });
 
+    test("Instruct never goes into the folder the Re-Design of a game rewrites", async () => {
+        const game = join(user, "game");
+        const exported = join(game, "PenforgeUI");
+        mkdirSync(join(exported, "empty"), { recursive: true });
+        writeFileSync(join(exported, "README.md"), "x");
+        await workspaces.setLink("project-g", {
+            kind: "game",
+            root: game,
+            engine: "unity",
+            stack: null,
+            linkedAt: "",
+        });
+        assert.equal(await refusal(send("set", "project-g", exported, "instruct")), "folder-taken");
+        assert.equal(await refusal(send("set", "project-g", join(exported, "empty"), "instruct")), "folder-taken");
+        assert.deepEqual(readdirSync(exported).sort(), ["README.md", "empty"]);
+        // next to it is fine: the game's folder is not empty, so it gets a sub-folder
+        const set = await send("set", "project-g", game, "instruct");
+        assert.equal(set.output.path, join(game, "my-shop"));
+    });
+
     test("Game UI and Existing projects, server mode and a running build", async () => {
         await workspaces.open({
             projectId: "project-g",
@@ -301,9 +321,14 @@ describe("refused folders", () => {
             projectType: "game",
         } as AgentContext);
         assert.equal(await refusal(send("set", "project-g", user)), "bad-request");
-        assert.equal(await refusal(send("set", "project-g", user, "instruct")), "bad-request");
+        // Re-Design works on the linked folder, but Instruct writes where the user says
+        const gameSpec = join(user, "spec-g");
+        mkdirSync(gameSpec);
+        assert.deepEqual((await send("set", "project-g", gameSpec, "instruct")).output, {
+            state: "ready",
+            path: gameSpec,
+        });
 
-        // an Existing project builds on its linked folder, but Instruct writes where the user says
         await workspaces.open({
             projectId: "project-e",
             teamId: "t",

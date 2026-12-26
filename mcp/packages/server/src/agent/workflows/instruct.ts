@@ -2,7 +2,7 @@ import type { Workflow } from "@penpot/mcp-common";
 import { InstructError, InstructExport, type InstructParams } from "../instruct/InstructExport";
 
 /**
- * Instruct of a web or mobile project (W41): writes the design as a specification without code into
+ * Instruct (W41): writes the design as a specification without code into
  * `PenforgeUI/` of the output folder the user picked (`project.output.set`): PNG of every screen at
  * 1× and 2×, assets, `tokens.json`, `fonts.md`, `README.md` and one guide per screen. Runs no git
  * command and no install.
@@ -14,7 +14,7 @@ import { InstructError, InstructExport, type InstructParams } from "../instruct/
  */
 export const workflow: Workflow<InstructParams> = {
     name: "instruct",
-    description: "Writes the design of a web or mobile project as a specification (PenforgeUI/) without code.",
+    description: "Writes the design of a project as a specification (PenforgeUI/) without code.",
     run: async (ctx, params) => {
         const action = params?.action ?? "plan";
         const instruct = new InstructExport(ctx);

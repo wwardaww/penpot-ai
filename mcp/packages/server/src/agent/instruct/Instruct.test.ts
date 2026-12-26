@@ -14,7 +14,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 import type { WorkflowClaudeRequest } from "@penpot/mcp-common";
-import { type FakeRun, fakeRun, git, gitInit, okJson, PNG_1PX } from "../linked/testing/fixtures";
+import {
+    type FakeRun,
+    fakeRun,
+    git,
+    gitInit,
+    okJson,
+    PNG_1PX,
+    unityGame,
+    unrealGame,
+} from "../linked/testing/fixtures";
+import type { ProjectLink } from "../linked/ProjectLink";
 import { PromptRegistry } from "../prompts/promptRegistry";
 import { workflow as instruct } from "../workflows/instruct";
 import { WorkflowRegistry } from "../workflows/WorkflowRegistry";
@@ -130,8 +140,8 @@ function guideTurn(only?: string) {
     };
 }
 
-async function run(options: Parameters<typeof fakeRun>[2]): Promise<FakeRun> {
-    const started = await fakeRun(projectsDir, null, options);
+async function run(options: Parameters<typeof fakeRun>[2], link: ProjectLink | null = null): Promise<FakeRun> {
+    const started = await fakeRun(projectsDir, link, options);
     (started.ctx.workspace as ProjectWorkspace).setOutput({ outputRoot: output, appRoot: null, outputAt: "" });
     return started;
 }
@@ -147,14 +157,21 @@ function list(root: string, prefix = ""): string[] {
 }
 
 describe("instruct", () => {
-    test("is a shipped workflow with a prompt for web and mobile", () => {
+    test("is a shipped workflow with a prompt for web, mobile and games", () => {
         assert.ok(WorkflowRegistry.withShippedWorkflows().names().includes("instruct"));
-        const build = (platform: "web" | "mobile") =>
+        const build = (platform: "web" | "mobile" | "game") =>
             PromptRegistry.locate().build({ persona: "designer", platform, projectName: "P", workflow: "instruct" });
         assert.ok(build("web").includes("## Breakpoints"));
         assert.ok(!build("web").includes("safe areas`"));
         assert.ok(build("mobile").includes("## Screen sizes and safe areas"));
         assert.ok(!build("mobile").includes("## Breakpoints"));
+        for (const platform of ["web", "mobile"] as const) {
+            assert.ok(build(platform).includes("## Build order"));
+            assert.ok(!build(platform).includes("## Engine steps"));
+        }
+        assert.ok(build("game").includes("## Anchors and sizes"));
+        assert.ok(build("game").includes("## Engine steps"));
+        assert.ok(!build("game").includes("## Build order"));
     });
 
     test("writes a PNG and a guide for every board, and only below PenforgeUI", async () => {
@@ -457,14 +474,70 @@ describe("instruct", () => {
         assert.ok(existsSync(join(output, "PenforgeUI", "README.md")));
     });
 
-    test("refuses without a folder, with a missing or foreign one, and for other project types", async () => {
+    test("writes the specification of a Game UI project for its engine and leaves the game alone", async () => {
+        const game = join(base, "game");
+        unityGame(game, 2);
+        gitInit(game);
+        const link: ProjectLink = { kind: "game", root: game, engine: "unity", stack: null, linkedAt: "" };
+        const turn = (request: WorkflowClaudeRequest) => ({
+            text: [...request.prompt.matchAll(/^=== ([\w-]+) ===/gm)]
+                .map(
+                    ([, slug]) =>
+                        `=== ${slug} ===\nThe ${slug} screen.\n## Anchors and sizes\nTop left.\n## States\nFocus drawn.\n` +
+                        "## Accessibility\nFocus order.\n## 9-slice hints\nPanel 12 px.\n## Engine steps\n1. UIDocument"
+                )
+                .join("\n\n"),
+        });
+        const started = await run({ projectType: "game", tool: tools(), turn }, link);
+        await instruct.run(started.ctx, { action: "run" });
+
+        assert.equal(result(started).folder, join(output, "PenforgeUI"));
+        assert.match(started.turns[0].prompt, /^Target UI system: Unity UI Toolkit/m);
+        const readme = readFileSync(join(output, "PenforgeUI", "README.md"), "utf8");
+        assert.match(readme, /an in-game UI/);
+        assert.match(readme, /build the screens in Unity UI Toolkit/);
+        assert.doesNotMatch(readme, /web app|breakpoints/);
+        assert.match(readFileSync(join(output, "PenforgeUI", "fonts.md"), "utf8"), /1920×1080/);
+        const guide = readFileSync(join(output, "PenforgeUI", "guides", "cart.md"), "utf8");
+        const headings = [...guide.matchAll(/^## (.+)$/gm)].map((match) => match[1]);
+        assert.deepEqual(headings, [
+            "Layout tree",
+            "Anchors and sizes",
+            "States",
+            "Flows",
+            "Assets",
+            "Accessibility",
+            "9-slice hints",
+            "Engine steps",
+        ]);
+        // unlike Re-Design: no file, branch or question in the game's repository
+        assert.equal(existsSync(join(game, "PenforgeUI")), false);
+        assert.equal(git(game, "status", "--porcelain"), "");
+        assert.equal(git(game, "branch", "--list"), "* main");
+        assert.deepEqual(started.questions, []);
+    });
+
+    test("names UMG for an Unreal game, and works without a linked folder", async () => {
+        const game = join(base, "unreal");
+        unrealGame(game);
+        const link: ProjectLink = { kind: "game", root: game, engine: "unreal", stack: null, linkedAt: "" };
+        const unreal = await run({ projectType: "game", tool: tools(), turn: guideTurn() }, link);
+        await instruct.run(unreal.ctx, { action: "run" });
+        assert.match(unreal.turns[0].prompt, /^Target UI system: UMG/m);
+
+        const unlinked = await run({ projectType: "game", tool: tools(), turn: guideTurn() });
+        await instruct.run(unlinked.ctx, { action: "run" });
+        assert.equal(result(unlinked).error, undefined);
+        assert.match(unlinked.turns[0].prompt, /^Target UI system: the game's UI system\.$/m);
+    });
+
+    test("refuses without a folder and with a missing or foreign one", async () => {
         const code = async (started: FakeRun) => {
             await assert.rejects(Promise.resolve(instruct.run(started.ctx, { action: "run" })));
             return result(started).error;
         };
         const none = await fakeRun(projectsDir, null, { projectType: "web", tool: tools() });
         assert.equal(await code(none), "no-folder");
-        assert.equal(await code(await run({ projectType: "game", tool: tools() })), "wrong-type");
 
         mkdirSync(join(output, "PenforgeUI"));
         writeFileSync(join(output, "PenforgeUI", "mine.txt"), "mine");

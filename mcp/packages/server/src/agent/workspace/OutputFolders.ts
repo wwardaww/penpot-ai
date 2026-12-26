@@ -48,6 +48,7 @@ interface Claim {
  * Every other folder gets a new sub-folder named after the project, so nothing is ever written
  * next to the user's files. Refused: drive and file system roots, the home folder, system folders,
  * the Penforge home, the app or linked folder of another project, a folder inside an app folder,
+ * the `PenforgeUI` folder in the project's own linked folder (Re-Design rewrites it),
  * and, for Build (which creates a git repository), a folder inside a repository of the user.
  */
 export class OutputFolders {
@@ -96,6 +97,11 @@ export class OutputFolders {
         const target: OutputTarget = reusable
             ? { picked, path: reusable.path, subFolder: reusable.path !== picked, existing: reusable.existing }
             : { picked, path: this.freeSubFolder(picked, request, claims), subFolder: true, existing: false };
+        const linked = (await this.claimsOf(request.projectId)).find((claim) => claim.kind === "linked");
+        if (linked && this.paths.inside(path.join(linked.path, SpecFolder.NAME), target.path)) {
+            // the Re-Design of a Game UI project deletes and rewrites this folder
+            throw new OutputRefusal("folder-taken", "Re-Design writes to this folder; pick another one");
+        }
         if (request.purpose === "build") {
             this.checkNoRepository(target.path, request.projectId);
         }

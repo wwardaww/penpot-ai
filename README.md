@@ -102,7 +102,7 @@ your own Claude plan.
 
 ### Instruct: a specification without code
 
-For teams who write the code themselves. Instruct writes a `PenforgeUI/` folder:
+For teams who write the code themselves, in every project type. Instruct writes a `PenforgeUI/` folder:
 
 - `screens/`: every screen as PNG at 1× and 2×
 - `assets/`: icons and images (PNG at 2×, SVG for vector icons)
@@ -110,7 +110,8 @@ For teams who write the code themselves. Instruct writes a `PenforgeUI/` folder:
   of **every theme** (for example light and dark)
 - `fonts.md`: families, sizes and where to get them
 - `guides/<screen>.md`: layout tree, sizes, states, flows, animations and short notes on
-  purpose, breakpoints and accessibility
+  purpose, breakpoints and accessibility; for a game also anchors, gamepad focus, 9-slice hints
+  and steps for its engine
 - `README.md`: the list of screens and the flows between them
 
 Files appear in the folder while the run goes on. Running it again replaces only the files that
@@ -270,8 +271,8 @@ start.
 
 - **AI panel**: the **AI** tab in the workspace. Type a request, attach layers or files, and
   watch the steps. Switch between manual and auto permission mode from the chat header.
-- **Build menu** in the toolbar: Build or Update, Instruct, Re-Design (existing projects), and
-  the output folder.
+- **Build menu** in the toolbar: Build or Update, Instruct, Re-Design (Game UI and existing
+  projects), and the output folder.
 - **Header AI actions**: Generate screen, Adapt, Audit, Tidy up, Name layers, Design system,
   Checkpoints, History.
 - **Comments**: each thread has a **Fix with AI** button.

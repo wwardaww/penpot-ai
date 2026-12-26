@@ -102,20 +102,22 @@
     (t/testing "a design system file hides it like Build"
       (t/is (contains? design-system/hidden-actions :ai/instruct)))))
 
-(t/deftest instruct-belongs-to-the-re-design-button-of-existing-projects
-  (let [action (get @actions/registry :ai/instruct-existing)]
+(t/deftest instruct-belongs-to-the-re-design-button-of-linked-projects
+  (let [action (get @actions/registry :ai/instruct-linked)]
     (t/is (= :ai/redesign-code (:split-of action)))
     (t/is (= #{:island :main-menu :command-palette} (:scopes action)))
     (t/is (= "penforge.instruct.action" (actions/get-label action)))
-    (t/testing "offered for Existing projects only"
-      (doseq [[platform visible] [[:existing true] [:game false] [:web false] [:mobile false] [nil false]]]
+    (t/testing "offered for Game UI and Existing projects only"
+      (doseq [[platform visible] [[:existing true] [:game true] [:web false] [:mobile false] [nil false]]]
         (t/is (= visible
                  (boolean ((:visible? action)
                            {:current-project-id project-id
                             :penforge-project-settings {project-id platform}})))
               (str platform))))
     (t/testing "waits for a running build"
-      (t/is (not (actions/enabled? action {:penforge {:build {:stage :building}}}))))))
+      (t/is (not (actions/enabled? action {:penforge {:build {:stage :building}}}))))
+    (t/testing "a design system file hides it like Re-Design's project"
+      (t/is (contains? design-system/hidden-actions :ai/instruct-linked)))))
 
 (t/deftest the-toolbar-groups-a-button-with-its-dropdown
   (let [registry {:ai/build {:id :ai/build :label (constantly "Build") :primary true

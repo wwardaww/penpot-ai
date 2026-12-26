@@ -5,8 +5,8 @@
 ;; Copyright (c) KALEIDOS SUBSIDIARY SL
 
 (ns app.main.ui.workspace.ai.build.instruct
-  "Instruct (W41): the code-free sibling of Build for web and mobile
-  projects. The daemon workflow `instruct` writes `PenforgeUI/` (PNGs,
+  "Instruct (W41): the code-free sibling of Build and Re-Design. The
+  daemon workflow `instruct` writes `PenforgeUI/` (PNGs,
   assets, tokens and one guide per screen) into the output folder.
 
   `start` asks for a folder when the project has none, plans the run

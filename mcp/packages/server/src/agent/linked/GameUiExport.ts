@@ -52,7 +52,8 @@ export interface GameUiExportRunResult {
  */
 export class GameUiExport {
     public static readonly FOLDER = "PenforgeUI";
-    private static readonly FONTS_TEXT = {
+    /** wording of `fonts.md`, also for Instruct of a Game UI project */
+    public static readonly FONTS_TEXT = {
         intro: [
             "Families and sizes used by the screens. Import each font into the engine",
             "(Unity: Font Asset / TextMeshPro SDF; Unreal: Font Face + Font asset).",
@@ -125,7 +126,7 @@ export class GameUiExport {
         this.progress("tokens", "Writing tokens and fonts");
         await this.spec.tokens(out, facts, "penforge-game-ui-export");
         await writeFile(join(out, "fonts.md"), DesignSpecExport.fontsMarkdown(facts, GameUiExport.FONTS_TEXT), "utf8");
-        const ui = await this.framework(engine);
+        const ui = await GameUiExport.framework(this.ctx, engine);
         this.progress("guides", "Writing the engine guides");
         await this.writeGuides(root, out, boards, screens, engine, ui);
         await writeFile(join(out, "README.md"), GameUiExport.readme(screens, assets, engine, ui), "utf8");
@@ -159,15 +160,24 @@ export class GameUiExport {
         return { root: folder.root, engine: folder.link.engine };
     }
 
-    /** UI Toolkit, UGUI or UMG, from the files the background read found. */
-    private async framework(engine: GameEngine | null): Promise<GameUiFramework | null> {
+    /**
+     * Gets the UI framework of a game (UI Toolkit, UGUI or UMG) from the files the background read
+     * found.
+     *
+     * @param ctx - the workflow context
+     * @param engine - the engine of the linked game, or null
+     */
+    public static async framework(
+        ctx: Pick<WorkflowContext, "workspace">,
+        engine: GameEngine | null
+    ): Promise<GameUiFramework | null> {
         if (engine === "unreal") {
             return "umg";
         }
         if (engine !== "unity") {
             return null;
         }
-        const index = await this.ctx.workspace.readJson<SourceIndex | null>("source-index.json", null);
+        const index = await ctx.workspace.readJson<SourceIndex | null>("source-index.json", null);
         const files = index?.files ?? [];
         const toolkit = files.some((file) => /\.(uxml|uss)$/i.test(file.path));
         const ugui = files.some((file) => /\.prefab$/i.test(file.path));
@@ -229,7 +239,12 @@ export class GameUiExport {
         }
     }
 
-    private static frameworkName(ui: GameUiFramework | null): string {
+    /**
+     * Gets the name of a UI framework for guides and prompts.
+     *
+     * @param ui - the framework, or null when it is not known
+     */
+    public static frameworkName(ui: GameUiFramework | null): string {
         switch (ui) {
             case "uitoolkit":
                 return "Unity UI Toolkit (UXML/USS)";
